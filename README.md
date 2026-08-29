@@ -257,3 +257,7 @@ copy the folder while the server is stopped.
 - Failed group-password attempts are throttled to 12 per IP per 15 minutes.
 - One shared password means anyone with it can pick any name on the roster. That
   is fine for friends; it is not a security boundary between members.
+
+## Licence
+
+MIT — see [LICENSE](LICENSE).
