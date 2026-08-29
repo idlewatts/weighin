@@ -503,9 +503,11 @@ function metricTiles(m) {
     ? 'no weigh-in yet'
     : m.lastWeekLostFromWeek === null
       ? 'Since starting'
-      : m.loggedThisWeek
-        ? 'Since last week'
-        : `Week ${m.latestWeek + 1} vs the week before`;
+      // Name both weeks explicitly — with back-filling in progress the previous
+      // entry is often not the immediately preceding week.
+      : m.lastWeekLostFromWeek === m.latestWeek - 1
+        ? (m.loggedThisWeek ? 'Since last week' : `Week ${m.latestWeek + 1} vs ${m.latestWeek}`)
+        : `Week ${m.latestWeek + 1} vs week ${m.lastWeekLostFromWeek + 1}`;
 
   const tiles = [
     ['Lost in total', h('div', { class: 'tile-value' }, wt(m.totalLost), h('small', { text: ' ' + unit() })),
