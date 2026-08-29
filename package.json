@@ -1,0 +1,13 @@
+{
+  "name": "weighin",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A private weight-loss and step challenge for a group of friends",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  }
+}

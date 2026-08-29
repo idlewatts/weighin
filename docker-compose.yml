@@ -1,0 +1,56 @@
+# WeighIn, contained so it is a safe neighbour for the rest of a homelab.
+#
+#   docker compose up -d --build
+#
+# The container is deliberately locked down: read-only root filesystem, no
+# privilege escalation, non-root user, its own network, and only loopback
+# published. The one writable path is the named volume holding the database.
+
+services:
+  weighin:
+    build: .
+    container_name: weighin
+    restart: unless-stopped
+
+    # Only the database directory is writable. Everything else is immutable,
+    # so a compromise cannot rewrite the app's own code.
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m
+
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+    volumes:
+      - weighin-data:/data
+
+    # Bound to loopback only. Reach it from cloudflared or Nginx Proxy Manager,
+    # never from the LAN directly. Drop the 127.0.0.1 prefix only if you
+    # deliberately want other machines on your network to connect.
+    ports:
+      - "127.0.0.1:8080:8080"
+
+    networks:
+      - weighin
+
+    # A runaway process should not be able to starve the rest of the box.
+    mem_limit: 256m
+    pids_limit: 128
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  weighin-data:
+
+# Its own bridge, so this container cannot reach Vaultwarden or anything else
+# on your other Docker networks. If you front it with Nginx Proxy Manager,
+# attach NPM to this network rather than putting WeighIn on NPM's.
+networks:
+  weighin:
+    driver: bridge

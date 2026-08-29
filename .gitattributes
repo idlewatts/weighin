@@ -1,0 +1,14 @@
+# Normalise everything to LF in the repository and on checkout. This app is
+# developed on Windows but runs in a Linux container, and CRLF line endings
+# break shell scripts there (`#!/bin/sh\r` is not a valid interpreter).
+* text=auto eol=lf
+
+# The Windows launcher is the exception — it needs CRLF to behave.
+*.bat text eol=crlf
+
+# Never line-ending-mangle these.
+*.db binary
+*.db-wal binary
+*.db-shm binary
+*.png binary
+*.ico binary

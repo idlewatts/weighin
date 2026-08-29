@@ -1,0 +1,7 @@
+data/
+node_modules/
+.git/
+.claude/
+*.md
+*.log
+start.bat

@@ -1,0 +1,10 @@
+data/
+.env
+*.db
+*.db-wal
+*.db-shm
+node_modules/
+*.log
+
+# Editor/tooling config, not part of the project
+.claude/
