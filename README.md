@@ -93,6 +93,25 @@ own hostname.
 Also shown: average loss per week, projected finishing weight at the current
 pace, and whether that projection clears the target.
 
+### How the weeks line up
+
+The **start date** is when everyone records their starting weight. That is the
+baseline, not a weigh-in — no time has passed yet.
+
+**Weigh-in 1 is seven days later**, because a week has to elapse before there is
+a week to measure. So with a Monday start:
+
+| Day | What it is |
+|---|---|
+| Mon, start date | Starting weight |
+| Mon, +7 days | Weigh-in 1 — closes week 1 |
+| Mon, +14 days | Weigh-in 2 — closes week 2 |
+| … | … |
+| Mon, target date | The final weigh-in |
+
+Set the target date a whole number of weeks after the start and the last weigh-in
+lands exactly on it.
+
 ### Weigh-in days vs extra readings
 
 You can record a weight on **any day** of the challenge, but only one of them

@@ -567,12 +567,21 @@ function tabMe() {
         h('strong', { text: `Kicks off ${dshort(cfg.startDate)}` }),
         h('span', { text: `Your starting weight is locked in at ${wtu(me.startKg)}.` }))));
   } else if (!me.loggedThisWeek && !cfg.finished) {
-    out.push(h('div', { class: 'banner nudge' },
-      h('span', { class: 'av neutral', style: 'color:var(--warning)' }, icon(ICON.alert, 16)),
+    // The weigh-in for the week you are in happens at the END of it, so until that
+    // day arrives there is nothing to chase.
+    const wiDay = cfg.weeks[cfg.currentWeek].weighInDay;
+    const due = wiDay <= cfg.today;
+    out.push(h('div', { class: due ? 'banner nudge' : 'banner' },
+      h('span', { class: 'av neutral', style: due ? 'color:var(--warning)' : '' },
+        icon(due ? ICON.alert : ICON.clock, 16)),
       h('div', { class: 'txt' },
-        h('strong', { text: `Week ${cfg.currentWeek + 1} weigh-in is due` }),
-        h('span', { text: `Log it by ${dshort(cfg.currentWeekEnd)}. Hit ${wtu(me.thisWeekTarget)} to stay on pace.` })),
-      h('button', { class: 'btn accent', text: 'Log weight', onclick: () => openWeighIn() })));
+        h('strong', { text: due
+          ? `Week ${cfg.currentWeek + 1} weigh-in is due`
+          : `Week ${cfg.currentWeek + 1} weigh-in is ${dshort(wiDay)}` }),
+        h('span', { text: due
+          ? `Hit ${wtu(me.thisWeekTarget)} to stay on pace.`
+          : `Weigh in on ${dow(wiDay)}. ${wtu(me.thisWeekTarget)} keeps you on pace.` })),
+      due ? h('button', { class: 'btn accent', text: 'Log weight', onclick: () => openWeighIn() }) : null));
   } else if (cfg.finished) {
     out.push(h('div', { class: 'banner' },
       h('span', { class: 'av neutral' }, icon(ICON.trophy, 15)),
@@ -993,14 +1002,14 @@ function dayGrid(days, editable) {
 }
 
 /* ‹ Week 3 · Aug 4–Aug 10 › — bounded by the challenge, never into the future. */
-function weekNav(w, set) {
+function weekNav(w, set, label) {
   const cfg = ST.config;
   const jump = (delta) => { set(M_clamp(w + delta, 0, cfg.currentWeek)); render(); };
   return h('div', { style: 'display:flex;align-items:center;gap:6px' },
     h('button', { class: 'icon-btn', 'aria-label': 'Previous week', disabled: w <= 0,
       onclick: () => jump(-1) }, icon(ICON.chev, 14, 180)),
-    h('span', { class: 'chip', style: 'min-width:150px;justify-content:center',
-      text: `Week ${w + 1} · ${dshort(cfg.weeks[w].start)}–${dshort(cfg.weeks[w].end)}` }),
+    h('span', { class: 'chip', style: 'min-width:170px;justify-content:center',
+      text: label || `Week ${w + 1} · ${dshort(cfg.weeks[w].start)}–${dshort(cfg.weeks[w].end)}` }),
     h('button', { class: 'icon-btn', 'aria-label': 'Next week', disabled: w >= cfg.currentWeek,
       onclick: () => jump(1) }, icon(ICON.chev, 14)));
 }
@@ -1012,12 +1021,20 @@ const weightWeek = () => M_clamp(UI.weightWeek ?? ST.config.currentWeek, 0, ST.c
 function weightDaysOf(weekIndex) {
   const cfg = ST.config;
   const byDay = new Map((ST.me?.daily || []).map((d) => [d.day, d.kg]));
-  return weekDaysOf(weekIndex).map((d, i) => ({
-    day: d.day,
-    future: d.future,
-    kg: byDay.has(d.day) ? byDay.get(d.day) : null,
-    isWeighIn: i === 0,
-  }));
+  // The seven days leading up to the weigh-in, which is the last of them —
+  // a week has to pass before you weigh in on it.
+  const d0 = parseISO(cfg.weeks[weekIndex].start);
+  return Array.from({ length: 7 }, (_, i) => {
+    const dt = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() + i + 1);
+    const p = (v) => String(v).padStart(2, '0');
+    const day = `${dt.getFullYear()}-${p(dt.getMonth() + 1)}-${p(dt.getDate())}`;
+    return {
+      day,
+      future: day > cfg.today,
+      kg: byDay.has(day) ? byDay.get(day) : null,
+      isWeighIn: i === 6,
+    };
+  });
 }
 
 /* Weight logging for one week: seven days, with the weigh-in day set apart. */
@@ -1025,7 +1042,7 @@ function weightLogCard(me) {
   const cfg = ST.config;
   const w = weightWeek();
   const days = weightDaysOf(w);
-  const official = days[0];
+  const official = days[6];
   const isCurrent = w === cfg.currentWeek;
 
   return h('div', { class: 'card' },
@@ -1037,7 +1054,8 @@ function weightLogCard(me) {
             icon(official.future ? ICON.clock : ICON.alert, 12),
             official.future ? `weigh-in ${dshort(official.day)}` : 'weigh-in missing')),
     h('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap' },
-      weekNav(w, (v) => { UI.weightWeek = v; }),
+      weekNav(w, (v) => { UI.weightWeek = v; },
+        `Week ${w + 1} · weigh-in ${dow(cfg.weeks[w].weighInDay)} ${dshort(cfg.weeks[w].weighInDay)}`),
       !isCurrent
         ? h('button', { class: 'icon-btn', text: 'Back to this week',
             onclick: () => { UI.weightWeek = cfg.currentWeek; render(); } })
@@ -1060,8 +1078,12 @@ function weightLogCard(me) {
       })),
     h('p', { class: 'card-sub', style: 'margin:12px 0 0' },
       official.kg !== null
-        ? `The ringed day is week ${w + 1}'s official weigh-in (${wtu(official.kg)}). Other days are extra readings — they show on your chart but never change the leaderboard.`
-        : `The ringed day is week ${w + 1}'s official weigh-in. That is the one the leaderboard uses; weigh yourself on any other day and it still shows on your chart.`));
+        ? `The ringed day closes week ${w + 1} — that is the official weigh-in (${wtu(official.kg)}). The days before it are extra readings: they show on your chart but never change the leaderboard.`
+        : `The ringed day closes week ${w + 1} and is the official weigh-in — the one the leaderboard uses. Weigh yourself on any day before it and it still shows on your chart.`),
+    w === 0
+      ? h('p', { class: 'card-sub', style: 'margin:8px 0 0' },
+          `Your starting weight of ${wtu(ST.me.startKg)} is recorded on ${dshort(cfg.startDate)}, the day the challenge began.`)
+      : null);
 }
 
 const M_clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
@@ -1204,10 +1226,11 @@ function lineChart(members, cfg, opts = {}) {
 
   const { ticks, lo, hi } = niceTicks(Math.min(...vals), Math.max(...vals), 5);
   // The x-axis runs in days, not weeks, so extra readings can sit between
-  // weigh-ins. Offset -7 is the starting weight; offset 7w is week w's weigh-in.
-  const lastOffset = lastWeek * 7;
-  const xd = (offset) => PAD.l + ((offset + 7) / (lastOffset + 7)) * iw;
-  const x = (w) => xd(w * 7);
+  // weigh-ins. Offset 0 is week 1 — which IS the starting weight, so there is no
+  // separate baseline point to draw.
+  const lastOffset = Math.max(7, cfg.totalWeeks * 7);
+  const xd = (offset) => PAD.l + (offset / lastOffset) * iw;
+  const x = (w) => xd((w + 1) * 7);
   const y = (v) => PAD.t + ih - ((v - lo) / (hi - lo || 1)) * ih;
 
   const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img',
@@ -1225,9 +1248,9 @@ function lineChart(members, cfg, opts = {}) {
   svg.append(s('line', { x1: PAD.l, x2: W - PAD.r, y1: y(lo), y2: y(lo),
     stroke: 'var(--axis)', 'stroke-width': 1 }));
 
-  /* x labels: Start, then weeks (thinned so they never collide) */
+  /* x labels: the start date, then weigh-in numbers, thinned so they never collide */
   const every = Math.ceil((lastWeek + 1) / 12);
-  svg.append(s('text', { x: PAD.l, y: H - 9, 'text-anchor': 'middle',
+  svg.append(s('text', { x: xd(0), y: H - 9, 'text-anchor': 'middle',
     fill: 'var(--text-muted)', 'font-size': 11, text: 'Start' }));
   for (let w = 0; w <= lastWeek; w++) {
     if (w % every !== 0 && w !== lastWeek) continue;
@@ -1238,7 +1261,7 @@ function lineChart(members, cfg, opts = {}) {
   /* pace line — neutral grey, kept out of the categorical palette */
   if (showPace && mode === 'pct') {
     svg.append(s('line', {
-      x1: x(-1), y1: y(0), x2: x(lastWeek), y2: y(cfg.goalPct),
+      x1: xd(0), y1: y(0), x2: x(lastWeek), y2: y(cfg.goalPct),
       stroke: 'var(--text-muted)', 'stroke-width': 2, 'stroke-linecap': 'round', opacity: 0.7,
     }));
     svg.append(s('text', { x: x(lastWeek) - 4, y: y(cfg.goalPct) - 9, 'text-anchor': 'end',
@@ -1247,7 +1270,7 @@ function lineChart(members, cfg, opts = {}) {
   if (showPace && mode === 'weight' && shown.length === 1) {
     const m = shown[0];
     svg.append(s('line', {
-      x1: x(-1), y1: y(fromKg(m.startKg)), x2: x(lastWeek), y2: y(fromKg(m.targetKg)),
+      x1: xd(0), y1: y(fromKg(m.startKg)), x2: x(lastWeek), y2: y(fromKg(m.targetKg)),
       stroke: 'var(--text-muted)', 'stroke-width': 2, 'stroke-linecap': 'round', opacity: 0.7,
     }));
     svg.append(s('text', { x: x(lastWeek) - 4, y: y(fromKg(m.targetKg)) + 16, 'text-anchor': 'end',
@@ -1264,8 +1287,7 @@ function lineChart(members, cfg, opts = {}) {
     if (shown.length === 1) {
       // On a single-person chart a faint thread through every reading shows the
       // week's wobble without competing with the weigh-in line.
-      const all = [[-7, valOf(m, m.startKg)],
-        ...(m.daily || []).map((d) => [d.offset, valOf(m, d.kg)])];
+      const all = (m.daily || []).map((d) => [d.offset, valOf(m, d.kg)]);
       svg.append(s('polyline', {
         points: all.map(([o, v]) => `${xd(o)},${y(v)}`).join(' '),
         fill: 'none', stroke: color, 'stroke-width': 1.5, opacity: 0.28,
@@ -1283,7 +1305,7 @@ function lineChart(members, cfg, opts = {}) {
   /* Official weigh-ins: the line everything is measured on. */
   const directLabels = shown.length <= 4 && members.length <= 4;
   for (const m of shown) {
-    const pts = [[-7, valOf(m, m.startKg)], ...m.series.map((p) => [p.week * 7, valOf(m, p.kg)])];
+    const pts = [[0, valOf(m, m.startKg)], ...m.series.map((p) => [(p.week + 1) * 7, valOf(m, p.kg)])];
     const color = seriesVar(m.colorSlot);
     if (pts.length > 1) {
       svg.append(s('polyline', {
@@ -1398,15 +1420,15 @@ function smallMultiples(ranked, cfg) {
 
   const panel = (m) => {
     const W = 240, H = 86, P = { t: 8, r: 8, b: 8, l: 8 };
-    const lastOffset = lastWeek * 7;
-    const xd = (o) => P.l + ((o + 7) / (lastOffset + 7)) * (W - P.l - P.r);
-    const x = (w) => xd(w * 7);
+    const lastOffset = Math.max(7, cfg.totalWeeks * 7);
+    const xd = (o) => P.l + (o / lastOffset) * (W - P.l - P.r);
+    const x = (w) => xd((w + 1) * 7);
     const y = (v) => P.t + (H - P.t - P.b) - ((v - lo) / (hi - lo || 1)) * (H - P.t - P.b);
-    const pts = [[-7, valOf(m, m.startKg)], ...m.series.map((p) => [p.week * 7, valOf(m, p.kg)])];
+    const pts = [[0, valOf(m, m.startKg)], ...m.series.map((p) => [(p.week + 1) * 7, valOf(m, p.kg)])];
     const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, 'aria-hidden': 'true' });
     svg.append(s('line', { x1: P.l, x2: W - P.r, y1: y(lo), y2: y(lo), stroke: 'var(--grid)', 'stroke-width': 1 }));
     if (mode === 'pct') {
-      svg.append(s('line', { x1: x(-1), y1: y(0), x2: x(lastWeek), y2: y(cfg.goalPct),
+      svg.append(s('line', { x1: xd(0), y1: y(0), x2: x(lastWeek), y2: y(cfg.goalPct),
         stroke: 'var(--text-muted)', 'stroke-width': 1.5, opacity: 0.55 }));
     }
     for (const d of (m.daily || []).filter((r) => !r.isWeighIn)) {
@@ -1712,7 +1734,7 @@ function openReveal(week) {
 function openWeighIn(week) {
   const cfg = ST.config;
   const w = week === undefined ? cfg.currentWeek : week;
-  const day = cfg.weeks[w].start;
+  const day = cfg.weeks[w].weighInDay;
   const hit = (ST.me.daily || []).find((d) => d.day === day);
   UI.weightWeek = w;
   openWeightDay(day, hit ? hit.kg : null, true, w);

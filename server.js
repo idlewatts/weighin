@@ -375,8 +375,10 @@ async function api(req, res, url) {
     // week's official weigh-in; the rest are extra readings.
     const day = isDate(body.day) ? body.day : cfg.today;
     if (day > cfg.today) return json(res, 400, { error: 'That day has not happened yet.' });
-    const w = cfg.weekOfDay(day);
-    if (w < 0 || w >= cfg.totalWeeks)
+    // Valid from the start date through the final weigh-in, which is a week past
+    // the last week's start.
+    const off = cfg.offsetOf(day);
+    if (off < 0 || off > cfg.totalWeeks * 7)
       return json(res, 400, { error: 'That day is outside the challenge.' });
 
     D.db

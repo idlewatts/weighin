@@ -49,9 +49,16 @@ function config() {
     currentWeek: clamp(rawWeek, 0, totalWeeks - 1),
     started: rawWeek >= 0,
     finished: rawWeek >= totalWeeks,
+    // The start date is when everyone records their starting weight. Week w then
+    // runs from there, and its weigh-in is the morning AFTER that week ends —
+    // week 1's weigh-in is 7 days in, because a week has to pass first.
     weekStart: (w) => isoOf(startDay + w * 7),
     weekEnd: (w) => isoOf(startDay + w * 7 + 6),
+    weighInDay: (w) => isoOf(startDay + (w + 1) * 7),
     weekOfDay: (iso) => Math.floor((dayNum(iso) - startDay) / 7),
+    // Offset 0 is the starting weight; offsets 7, 14, 21… are weigh-ins 1, 2, 3…
+    offsetOf: (iso) => dayNum(iso) - startDay,
+    lastDay: isoOf(startDay + totalWeeks * 7),
   };
 }
 
@@ -62,7 +69,8 @@ function memberMetrics(u, weighIns, stepRows, cfg, daily = []) {
   const { totalWeeks, currentWeek, goalPct } = cfg;
 
   const groupTarget = start * (1 - goalPct / 100);
-  // Linear pace line: the weight you should be at by the END of week w.
+  // Weigh-in w happens after w+1 weeks of effort, so that is the fraction of the
+  // goal you are expected to have taken off by then.
   const goalFor = (w) => start - (start - groupTarget) * clamp((w + 1) / totalWeeks, 0, 1);
 
   const series = weighIns.slice().sort((a, b) => a.week - b.week);
@@ -92,6 +100,7 @@ function memberMetrics(u, weighIns, stepRows, cfg, daily = []) {
   const paceDelta = latest ? paceWeight - current : 0;   // > 0 means ahead of pace
   const onTrack = latest ? current <= paceWeight + 0.02 : null;
 
+  // Weigh-in w is w+1 weeks of elapsed effort.
   const weeksElapsed = latest ? latest.week + 1 : 0;
   const avgPerWeek = weeksElapsed > 0 ? totalLost / weeksElapsed : 0;
   const projected = current - avgPerWeek * Math.max(0, totalWeeks - weeksElapsed);
@@ -158,7 +167,7 @@ function memberMetrics(u, weighIns, stepRows, cfg, daily = []) {
     series: series.map((s) => ({ week: s.week, kg: s.kg, day: s.day })),
     // Every reading, weigh-in day or not. The chart draws the official ones
     // boldly and these as faint context.
-    daily: daily.map((d) => ({ day: d.day, kg: d.kg, offset: d.offset, isWeighIn: d.isWeighIn })),
+    daily: daily.map((d) => ({ day: d.day, kg: d.kg, offset: d.offset, isWeighIn: d.isWeighIn, isStart: d.isStart })),
     goalLine: Array.from({ length: totalWeeks }, (_, w) => goalFor(w)),
 
     totalLost,
@@ -210,14 +219,18 @@ function buildState() {
   // the pace line and every metric are computed from.
   const officialByUser = new Map();
 
+  const lastOffset = cfg.totalWeeks * 7;
   for (const w of allWeights) {
-    const week = cfg.weekOfDay(w.day);
-    if (week < 0 || week >= cfg.totalWeeks) continue;
-    const offset = dayNum(w.day) - dayNum(cfg.startDate);
-    const isWeighIn = offset % 7 === 0;
+    const offset = cfg.offsetOf(w.day);
+    if (offset < 0 || offset > lastOffset) continue;
+
+    // Offset 0 is the starting weight. Offsets 7, 14, 21… are weigh-ins 1, 2, 3…
+    const isStart = offset === 0;
+    const isWeighIn = offset > 0 && offset % 7 === 0;
+    const week = isWeighIn ? offset / 7 - 1 : Math.max(0, Math.ceil(offset / 7) - 1);
 
     if (!dailyByUser.has(w.user_id)) dailyByUser.set(w.user_id, []);
-    dailyByUser.get(w.user_id).push({ day: w.day, kg: w.kg, offset, week, isWeighIn });
+    dailyByUser.get(w.user_id).push({ day: w.day, kg: w.kg, offset, week, isWeighIn, isStart });
 
     if (isWeighIn) {
       if (!officialByUser.has(w.user_id)) officialByUser.set(w.user_id, new Map());
@@ -364,8 +377,10 @@ function buildState() {
         week: w,
         start: cfg.weekStart(w),
         end: cfg.weekEnd(w),
+        weighInDay: cfg.weighInDay(w),
       })),
       currentWeekStart: cfg.weekStart(cfg.currentWeek),
+      lastDay: cfg.lastDay,
       currentWeekEnd: cfg.weekEnd(cfg.currentWeek),
     },
     members,
