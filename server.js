@@ -312,6 +312,21 @@ async function api(req, res, url) {
       .run(name, slot, unit, startKg, count === 0 ? 1 : 0, now);
 
     const userId = Number(info.lastInsertRowid);
+
+    // The starting weight IS the first weigh-in — it is your weight on the start
+    // date, which is week 1's weigh-in day. Recording it as one means nobody has
+    // to type the same number twice, and it guarantees every member is measured
+    // from the same moment rather than from a floating baseline.
+    const cfg = M.config();
+    if (cfg.started) {
+      D.db
+        .prepare(
+          `INSERT INTO weights(user_id, day, kg, logged_at) VALUES(?,?,?,?)
+           ON CONFLICT(user_id, day) DO NOTHING`
+        )
+        .run(userId, cfg.weekStart(0), startKg, now);
+    }
+
     D.bindSession(ctx.token, userId);
     return json(res, 200, { ok: true, userId });
   }
@@ -452,12 +467,14 @@ async function api(req, res, url) {
       patch.push('name = ?');
       args.push(name);
     }
+    let newStartKg = null;
     if (body.startWeight !== undefined) {
       if (!finite(body.startWeight)) return json(res, 400, { error: 'Invalid starting weight.' });
       const kg = M.toKg(num(body.startWeight), body.unit === 'kg' ? 'kg' : me.unit);
       if (kg < 25 || kg > 400) return json(res, 400, { error: 'That starting weight looks off.' });
       patch.push('start_kg = ?');
       args.push(kg);
+      newStartKg = kg;
     }
     if (body.personalTargetWeight !== undefined) {
       if (body.personalTargetWeight === null || body.personalTargetWeight === '') {
@@ -485,6 +502,21 @@ async function api(req, res, url) {
     if (patch.length) {
       args.push(me.id);
       D.db.prepare(`UPDATE users SET ${patch.join(', ')} WHERE id = ?`).run(...args);
+    }
+
+    // Starting weight and week 1's weigh-in are the same reading, so keep them
+    // together — correcting one without the other is how a leaderboard quietly
+    // starts measuring people from different moments.
+    if (newStartKg !== null) {
+      const cfg = M.config();
+      if (cfg.started) {
+        D.db
+          .prepare(
+            `INSERT INTO weights(user_id, day, kg, logged_at) VALUES(?,?,?,?)
+             ON CONFLICT(user_id, day) DO UPDATE SET kg = excluded.kg, logged_at = excluded.logged_at`
+          )
+          .run(me.id, cfg.weekStart(0), newStartKg, new Date().toISOString());
+      }
     }
     const fresh = D.db.prepare('SELECT id, name, color_slot, unit, start_kg, is_admin, goal_kg, step_goal, avatar_at, created_at, (avatar IS NOT NULL) AS has_avatar FROM users WHERE id = ?').get(me.id);
     return json(res, 200, stateFor(fresh));

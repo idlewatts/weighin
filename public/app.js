@@ -333,7 +333,7 @@ function screenIdentify() {
       h('p', { class: 'lede', text: mode === 'pick'
         ? 'Tap your name. This browser will remember you from now on.'
         : cfg && cfg.started
-          ? `Enter the weight you started at on ${dshort(cfg.startDate)} — you can fill in past weeks afterwards.`
+          ? `Enter what you weighed on ${dshort(cfg.startDate)}. That becomes your week 1 weigh-in, and everyone is measured from the same day.`
           : 'Enter your starting weight to join.' }),
     ];
 
