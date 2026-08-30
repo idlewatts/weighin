@@ -48,7 +48,9 @@ function config() {
     rawWeek,                                        // negative before the start date
     currentWeek: clamp(rawWeek, 0, totalWeeks - 1),
     started: rawWeek >= 0,
-    finished: rawWeek >= totalWeeks,
+    // Not over until the final weigh-in day has passed — that day is when the
+    // last measurement is taken, so the challenge is still live on it.
+    finished: dayNum(today) - startDay > totalWeeks * 7,
     // The start date is when everyone records their starting weight. Week w then
     // runs from there, and its weigh-in is the morning AFTER that week ends —
     // week 1's weigh-in is 7 days in, because a week has to pass first.

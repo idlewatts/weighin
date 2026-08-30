@@ -1018,22 +1018,48 @@ const weightWeek = () => M_clamp(UI.weightWeek ?? ST.config.currentWeek, 0, ST.c
 
 /* The seven days of a week with whatever weight was recorded on each. The day that
    opens the week is that week's official weigh-in — the only one that counts. */
-function weightDaysOf(weekIndex) {
+const weightByDay = () => new Map((ST.me?.daily || []).map((d) => [d.day, d.kg]));
+
+const isoPlus = (iso, n) => {
+  const d = parseISO(iso);
+  const dt = new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+  const p = (v) => String(v).padStart(2, '0');
+  return `${dt.getFullYear()}-${p(dt.getMonth() + 1)}-${p(dt.getDate())}`;
+};
+
+/* A week is bounded by two readings: where you were when it began and where you
+   were when it ended. Those are the numbers that matter, so they lead. */
+function weightAnchors(weekIndex) {
   const cfg = ST.config;
-  const byDay = new Map((ST.me?.daily || []).map((d) => [d.day, d.kg]));
-  // The seven days leading up to the weigh-in, which is the last of them —
-  // a week has to pass before you weigh in on it.
-  const d0 = parseISO(cfg.weeks[weekIndex].start);
-  return Array.from({ length: 7 }, (_, i) => {
-    const dt = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() + i + 1);
-    const p = (v) => String(v).padStart(2, '0');
-    const day = `${dt.getFullYear()}-${p(dt.getMonth() + 1)}-${p(dt.getDate())}`;
-    return {
-      day,
-      future: day > cfg.today,
-      kg: byDay.has(day) ? byDay.get(day) : null,
-      isWeighIn: i === 6,
-    };
+  const byDay = weightByDay();
+  const openDay = weekIndex === 0 ? cfg.startDate : cfg.weeks[weekIndex - 1].weighInDay;
+  const closeDay = cfg.weeks[weekIndex].weighInDay;
+  return {
+    open: {
+      day: openDay,
+      kg: weekIndex === 0 ? ST.me.startKg : (byDay.has(openDay) ? byDay.get(openDay) : null),
+      isStart: weekIndex === 0,
+      week: weekIndex - 1,
+      future: openDay > cfg.today,
+    },
+    close: {
+      day: closeDay,
+      kg: byDay.has(closeDay) ? byDay.get(closeDay) : null,
+      isStart: false,
+      week: weekIndex,
+      future: closeDay > cfg.today,
+    },
+  };
+}
+
+/* The days between the two anchors — extra readings, not counted by anything. */
+function weightMidDays(weekIndex) {
+  const cfg = ST.config;
+  const byDay = weightByDay();
+  const openDay = weekIndex === 0 ? cfg.startDate : cfg.weeks[weekIndex - 1].weighInDay;
+  return Array.from({ length: 6 }, (_, i) => {
+    const day = isoPlus(openDay, i + 1);
+    return { day, future: day > cfg.today, kg: byDay.has(day) ? byDay.get(day) : null };
   });
 }
 
@@ -1041,49 +1067,72 @@ function weightDaysOf(weekIndex) {
 function weightLogCard(me) {
   const cfg = ST.config;
   const w = weightWeek();
-  const days = weightDaysOf(w);
-  const official = days[6];
+  const { open, close } = weightAnchors(w);
+  const mid = weightMidDays(w);
   const isCurrent = w === cfg.currentWeek;
+  const change = open.kg !== null && close.kg !== null ? open.kg - close.kg : null;
+
+  const anchor = (a, role) => {
+    const kids = [
+      h('div', { class: 'anchor-role', text: role }),
+      h('div', { class: 'anchor-when', text: `${dow(a.day)} ${dshort(a.day)}` }),
+      a.kg === null
+        ? h('div', { class: 'anchor-val empty', text: a.future ? 'not yet' : 'tap to add' })
+        : h('div', { class: 'anchor-val' }, wt(a.kg), h('small', { text: ' ' + unit() })),
+    ];
+    const cls = `anchor ${a.kg !== null ? 'filled' : ''} ${a.future ? 'future' : ''}`;
+    if (a.future) return h('div', { class: cls }, kids);
+    return h('button', {
+      class: cls,
+      title: `${a.day} — tap to ${a.kg === null ? 'add' : 'edit'}`,
+      onclick: () => (a.isStart
+        ? openStartWeight()
+        : openWeightDay(a.day, a.kg, true, a.week)),
+    }, kids);
+  };
 
   return h('div', { class: 'card' },
     h('div', { class: 'card-head' },
       h('h2', { text: 'My weight' }),
-      official.kg !== null
+      close.kg !== null
         ? h('span', { class: 'pill good' }, icon(ICON.check, 12), `week ${w + 1} weighed in`)
-        : h('span', { class: 'pill' + (official.future ? ' waiting' : ' behind') },
-            icon(official.future ? ICON.clock : ICON.alert, 12),
-            official.future ? `weigh-in ${dshort(official.day)}` : 'weigh-in missing')),
-    h('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap' },
+        : h('span', { class: 'pill' + (close.future ? ' waiting' : ' behind') },
+            icon(close.future ? ICON.clock : ICON.alert, 12),
+            close.future ? `weigh-in ${dshort(close.day)}` : 'weigh-in missing')),
+
+    h('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px;flex-wrap:wrap' },
       weekNav(w, (v) => { UI.weightWeek = v; },
-        `Week ${w + 1} · weigh-in ${dow(cfg.weeks[w].weighInDay)} ${dshort(cfg.weeks[w].weighInDay)}`),
+        `Week ${w + 1} · ${dshort(open.day)} → ${dshort(close.day)}`),
       !isCurrent
         ? h('button', { class: 'icon-btn', text: 'Back to this week',
             onclick: () => { UI.weightWeek = cfg.currentWeek; render(); } })
         : null),
-    h('div', { class: 'daygrid' },
-      days.map((d) => {
+
+    /* the two readings that define the week */
+    h('div', { class: 'anchors' },
+      anchor(open, w === 0 ? 'Starting weight' : `End of week ${w}`),
+      h('div', { class: 'anchor-gap' },
+        change === null
+          ? h('span', { class: 'muted', text: '→' })
+          : h('span', { class: `anchor-change ${change > 0.02 ? 'down' : change < -0.02 ? 'up' : ''}`,
+              text: delta(change) })),
+      anchor(close, `Weigh-in ${w + 1}`)),
+
+    /* everything in between is optional colour */
+    h('div', { class: 'card-sub', style: 'margin:16px 0 8px' },
+      'In between — optional. These show on your chart but never change the leaderboard.'),
+    h('div', { class: 'daygrid six' },
+      mid.map((d) => {
         const kids = [
-          h('div', { class: 'dow' }, dow(d.day),
-            d.isWeighIn ? h('span', { class: 'wi-dot', title: 'Weigh-in day' }) : null),
-          h('div', { class: `num ${d.kg === null ? 'empty' : ''}`,
-            text: d.kg === null ? '–' : wt(d.kg) }),
-          d.isWeighIn
-            ? h('div', { class: 'wi-tag', text: `week ${w + 1}` })
-            : h('div', { class: 'wi-tag ghost', text: dshort(d.day).split(' ')[1] }),
+          h('div', { class: 'dow', text: dow(d.day) }),
+          h('div', { class: `num ${d.kg === null ? 'empty' : ''}`, text: d.kg === null ? '–' : wt(d.kg) }),
+          h('div', { class: 'wi-tag ghost', text: dshort(d.day).split(' ')[1] }),
         ];
-        const cls = `day ${d.isWeighIn ? 'weighin' : ''} ${d.day === cfg.today ? 'today' : ''} ${d.future ? 'future' : ''}`;
+        const cls = `day ${d.day === cfg.today ? 'today' : ''} ${d.future ? 'future' : ''}`;
         if (d.future) return h('div', { class: cls, title: d.day }, kids);
         return h('button', { class: cls, title: `${d.day} — tap to log`,
-          onclick: () => openWeightDay(d.day, d.kg, d.isWeighIn, w) }, kids);
-      })),
-    h('p', { class: 'card-sub', style: 'margin:12px 0 0' },
-      official.kg !== null
-        ? `The ringed day closes week ${w + 1} — that is the official weigh-in (${wtu(official.kg)}). The days before it are extra readings: they show on your chart but never change the leaderboard.`
-        : `The ringed day closes week ${w + 1} and is the official weigh-in — the one the leaderboard uses. Weigh yourself on any day before it and it still shows on your chart.`),
-    w === 0
-      ? h('p', { class: 'card-sub', style: 'margin:8px 0 0' },
-          `Your starting weight of ${wtu(ST.me.startKg)} is recorded on ${dshort(cfg.startDate)}, the day the challenge began.`)
-      : null);
+          onclick: () => openWeightDay(d.day, d.kg, false, w) }, kids);
+      })));
 }
 
 const M_clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
@@ -1728,6 +1777,32 @@ function openReveal(week) {
     h('div', { class: 'modal-actions' },
       h('button', { class: 'btn wide', type: 'button', text: 'Nice', onclick: close })),
   ]);
+}
+
+/* The starting weight goes through /me rather than /weight, so the baseline on
+   your profile and the reading on the start date stay the same number. */
+function openStartWeight() {
+  const cfg = ST.config;
+  const me = ST.me;
+  modal((close, box) => {
+    const input = h('input', { type: 'number', step: '0.1', min: '1', required: true,
+      value: wt(me.startKg), placeholder: `0.0 ${unit()}` });
+    return [
+      h('h2', { text: 'Starting weight' }),
+      h('p', { class: 'lede', text: `${dow(cfg.startDate)}, ${dshort(cfg.startDate)} — the day the challenge began` }),
+      h('div', { class: 'note' }, icon(ICON.scale, 13),
+        h('span', { text: 'Everything you lose is measured from this number, so it is also what the leaderboard compares against.' })),
+      h('form', { onsubmit: guard(() => box, async () => {
+        ST = await api('/me', { startWeight: Number(input.value) });
+        UI.modal = null;
+        render();
+      }) },
+        h('label', { class: 'field' }, h('span', { text: `Weight (${unit()})` }), input),
+        h('div', { class: 'modal-actions' },
+          h('button', { class: 'btn ghost', type: 'button', text: 'Cancel', onclick: close }),
+          h('button', { class: 'btn', type: 'submit', text: 'Save' }))),
+    ];
+  });
 }
 
 /* Convenience: open a week's official weigh-in. */

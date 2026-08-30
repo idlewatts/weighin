@@ -373,7 +373,11 @@ async function api(req, res, url) {
 
     // Any day inside the challenge. Days that land on a week boundary are that
     // week's official weigh-in; the rest are extra readings.
-    const day = isDate(body.day) ? body.day : cfg.today;
+    // Omitting the day means today. Sending a malformed one is a mistake, and
+    // silently writing it to today would put the reading on the wrong date.
+    if (body.day !== undefined && !isDate(body.day))
+      return json(res, 400, { error: "That is not a valid date." });
+    const day = body.day === undefined ? cfg.today : body.day;
     if (day > cfg.today) return json(res, 400, { error: 'That day has not happened yet.' });
     // Valid from the start date through the final weigh-in, which is a week past
     // the last week's start.
@@ -399,7 +403,11 @@ async function api(req, res, url) {
   /* ---- log steps for a day ---- */
   if (route === '/steps' && method === 'POST') {
     const cfg = M.config();
-    const day = isDate(body.day) ? body.day : cfg.today;
+    // Omitting the day means today. Sending a malformed one is a mistake, and
+    // silently writing it to today would put the reading on the wrong date.
+    if (body.day !== undefined && !isDate(body.day))
+      return json(res, 400, { error: "That is not a valid date." });
+    const day = body.day === undefined ? cfg.today : body.day;
     if (!finite(body.count) || num(body.count) < 0)
       return json(res, 400, { error: 'Please enter a valid step count.' });
     const count = Math.round(num(body.count));

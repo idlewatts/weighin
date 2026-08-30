@@ -649,6 +649,69 @@ button.day:hover { border-color: var(--border-strong); }
 }
 .wi-tag.ghost { color: var(--text-muted); font-weight: 500; text-transform: none; }
 
+/* The two readings that bound a week: where you started it and where you ended it. */
+.anchors {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: stretch;
+  gap: 10px;
+}
+.anchor {
+  text-align: left;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-1);
+  padding: 12px 14px;
+  color: inherit;
+  font: inherit;
+  transition: border-color 0.12s, background 0.12s;
+}
+button.anchor:hover { border-color: var(--seq-fill); background: var(--surface-2); }
+.anchor.filled { background: var(--surface-2); }
+.anchor.future { opacity: 0.5; }
+.anchor-role {
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  font-weight: 650;
+  color: var(--seq-fill);
+}
+.anchor-future .anchor-role { color: var(--text-muted); }
+.anchor-when { font-size: 11.5px; color: var(--text-muted); margin-top: 2px; }
+.anchor-val {
+  font-size: 26px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  margin-top: 6px;
+}
+.anchor-val small { font-size: 13px; font-weight: 500; color: var(--text-secondary); letter-spacing: 0; }
+.anchor-val.empty { font-size: 15px; font-weight: 500; color: var(--text-muted); }
+
+.anchor-gap {
+  display: grid;
+  place-items: center;
+  min-width: 74px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.anchor-change {
+  font-size: 15px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.anchor-change.down { color: var(--good-text); }
+.anchor-change.up { color: var(--critical); }
+
+@media (max-width: 560px) {
+  .anchors { grid-template-columns: 1fr; }
+  .anchor-gap { min-width: 0; padding: 2px 0; }
+}
+
+.daygrid.six { grid-template-columns: repeat(6, 1fr); }
+@media (max-width: 480px) { .daygrid.six { grid-template-columns: repeat(3, 1fr); } }
+
 /* Explanatory strip inside a modal. */
 .note {
   display: flex;
