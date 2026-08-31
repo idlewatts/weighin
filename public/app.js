@@ -611,7 +611,7 @@ function tabMe() {
       h('div', { class: 'chips' },
         gaps.map((w) =>
           h('button', { class: 'chip', style: 'cursor:pointer',
-            title: `${dshort(cfg.weeks[w].start)} – ${dshort(cfg.weeks[w].end)}`,
+            title: `Weigh-in ${w + 1} · ${dow(cfg.weeks[w].weighInDay)} ${dshort(cfg.weeks[w].weighInDay)}`,
             onclick: () => openWeighIn(w) },
             icon(ICON.scale, 11), `Week ${w + 1}`)))));
   }
@@ -1009,13 +1009,17 @@ function weekNav(w, set, label) {
     h('button', { class: 'icon-btn', 'aria-label': 'Previous week', disabled: w <= 0,
       onclick: () => jump(-1) }, icon(ICON.chev, 14, 180)),
     h('span', { class: 'chip', style: 'min-width:170px;justify-content:center',
-      text: label || `Week ${w + 1} · ${dshort(cfg.weeks[w].start)}–${dshort(cfg.weeks[w].end)}` }),
+      text: label || `Week ${w + 1} · ${dshort(cfg.weeks[w].start)}–${dshort(cfg.weeks[w].weighInDay)}` }),
     h('button', { class: 'icon-btn', 'aria-label': 'Next week', disabled: w >= cfg.currentWeek,
       onclick: () => jump(1) }, icon(ICON.chev, 14)));
 }
 
 /* A period's step target scales with how long the period actually is, so a short
    final stretch is not an impossible week. */
+/* Weigh-ins are not evenly spaced once the challenge ends mid-week, so the chart
+   has to position them by their real day-offset. */
+const weighInOffset = (w) => daysBetween(ST.config.startDate, ST.config.weeks[w].weighInDay);
+
 const periodStepTarget = (w) =>
   Math.round(ST.config.weeklyStepTarget * (ST.config.weeks[w].days / 7));
 const cumulativeStepTarget = (upto) => {
@@ -1287,9 +1291,9 @@ function lineChart(members, cfg, opts = {}) {
   // The x-axis runs in days, not weeks, so extra readings can sit between
   // weigh-ins. Offset 0 is week 1 — which IS the starting weight, so there is no
   // separate baseline point to draw.
-  const lastOffset = Math.max(7, cfg.totalWeeks * 7);
+  const lastOffset = Math.max(1, cfg.totalDays);
   const xd = (offset) => PAD.l + (offset / lastOffset) * iw;
-  const x = (w) => xd((w + 1) * 7);
+  const x = (w) => xd(weighInOffset(w));
   const y = (v) => PAD.t + ih - ((v - lo) / (hi - lo || 1)) * ih;
 
   const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img',
@@ -1364,7 +1368,7 @@ function lineChart(members, cfg, opts = {}) {
   /* Official weigh-ins: the line everything is measured on. */
   const directLabels = shown.length <= 4 && members.length <= 4;
   for (const m of shown) {
-    const pts = [[0, valOf(m, m.startKg)], ...m.series.map((p) => [(p.week + 1) * 7, valOf(m, p.kg)])];
+    const pts = [[0, valOf(m, m.startKg)], ...m.series.map((p) => [weighInOffset(p.week), valOf(m, p.kg)])];
     const color = seriesVar(m.colorSlot);
     if (pts.length > 1) {
       svg.append(s('polyline', {
@@ -1400,13 +1404,19 @@ function lineChart(members, cfg, opts = {}) {
   svg.append(hit);
 
   const hide = () => { cross.setAttribute('opacity', 0); dots.replaceChildren(); tip.classList.remove('on'); };
+  // Snap to the nearest actual point — the start, or a weigh-in — because the
+  // weigh-ins are not evenly spaced once the challenge ends mid-week.
+  const stops = [{ w: -1, off: 0 }, ...cfg.weeks.map((_, i) => ({ w: i, off: weighInOffset(i) }))];
   const move = (ev) => {
     const r = svg.getBoundingClientRect();
     const px = ((ev.clientX - r.left) / r.width) * W;
-    const wf = ((px - PAD.l) / iw) * (lastWeek + 1) - 1;
-    const w = Math.max(-1, Math.min(lastWeek, Math.round(wf)));
+    const off = ((px - PAD.l) / iw) * lastOffset;
+    let best = stops[0];
+    for (const st of stops) if (Math.abs(st.off - off) < Math.abs(best.off - off)) best = st;
+    const w = best.w;
+    const cx = xd(best.off);
 
-    cross.setAttribute('x1', x(w)); cross.setAttribute('x2', x(w)); cross.setAttribute('opacity', 1);
+    cross.setAttribute('x1', cx); cross.setAttribute('x2', cx); cross.setAttribute('opacity', 1);
 
     const rows = [];
     dots.replaceChildren();
@@ -1414,14 +1424,16 @@ function lineChart(members, cfg, opts = {}) {
       const kg = w === -1 ? m.startKg : (m.series.find((p) => p.week === w) || {}).kg;
       if (kg === undefined) continue;
       const v = valOf(m, kg);
-      dots.append(s('circle', { cx: x(w), cy: y(v), r: 4.5, fill: seriesVar(m.colorSlot),
+      dots.append(s('circle', { cx, cy: y(v), r: 4.5, fill: seriesVar(m.colorSlot),
         stroke: 'var(--surface-1)', 'stroke-width': 2 }));
       rows.push([m, mode === 'pct' ? pct1(v) : `${n1(v)} ${unit()}`, v]);
     }
     rows.sort((a, b) => b[2] - a[2]);
     tip.replaceChildren();
     add(tip, [
-      h('div', { class: 'th', text: w === -1 ? `Start · ${dshort(cfg.startDate)}` : `Week ${w + 1} · ${dshort(cfg.weeks[w].end)}` }),
+      h('div', { class: 'th', text: w === -1
+        ? `Start · ${dshort(cfg.startDate)}`
+        : `Weigh-in ${w + 1} · ${dow(cfg.weeks[w].weighInDay)} ${dshort(cfg.weeks[w].weighInDay)}` }),
       rows.length
         ? rows.map(([m, txt]) =>
             h('div', { class: 'tr' },
@@ -1432,7 +1444,7 @@ function lineChart(members, cfg, opts = {}) {
     ]);
     tip.classList.add('on');
 
-    const leftPx = (x(w) / W) * r.width;
+    const leftPx = (cx / W) * r.width;
     const flip = leftPx > r.width - 165;
     tip.style.left = `${flip ? leftPx - 12 : leftPx + 12}px`;
     tip.style.transform = flip ? 'translateX(-100%)' : 'none';
@@ -1479,11 +1491,11 @@ function smallMultiples(ranked, cfg) {
 
   const panel = (m) => {
     const W = 240, H = 86, P = { t: 8, r: 8, b: 8, l: 8 };
-    const lastOffset = Math.max(7, cfg.totalWeeks * 7);
+    const lastOffset = Math.max(1, cfg.totalDays);
     const xd = (o) => P.l + (o / lastOffset) * (W - P.l - P.r);
-    const x = (w) => xd((w + 1) * 7);
+    const x = (w) => xd(weighInOffset(w));
     const y = (v) => P.t + (H - P.t - P.b) - ((v - lo) / (hi - lo || 1)) * (H - P.t - P.b);
-    const pts = [[0, valOf(m, m.startKg)], ...m.series.map((p) => [(p.week + 1) * 7, valOf(m, p.kg)])];
+    const pts = [[0, valOf(m, m.startKg)], ...m.series.map((p) => [weighInOffset(p.week), valOf(m, p.kg)])];
     const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, 'aria-hidden': 'true' });
     svg.append(s('line', { x1: P.l, x2: W - P.r, y1: y(lo), y2: y(lo), stroke: 'var(--grid)', 'stroke-width': 1 }));
     if (mode === 'pct') {
