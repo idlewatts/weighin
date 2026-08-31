@@ -6,6 +6,7 @@
 const KG_PER_LB = 0.45359237;
 const SVGNS = 'http://www.w3.org/2000/svg';
 const MAX_OVERLAY_SERIES = 8;   // palette slots; past this we switch to small multiples
+const LABEL_LIMIT = 7;          // past this the legend carries identity on its own
 
 /* ---------------------------- dom helpers ---------------------------- */
 
@@ -1267,7 +1268,7 @@ function lineChart(members, cfg, opts = {}) {
   const mode = forceMode || UI.chartMode;
   const W = 760;
   const H = height;
-  const PAD = { t: 16, r: members.length <= 4 ? 74 : 20, b: 30, l: 46 };
+  const PAD = { t: 16, r: members.length <= LABEL_LIMIT ? 88 : 20, b: 30, l: 46 };
   const iw = W - PAD.l - PAD.r;
   const ih = H - PAD.t - PAD.b;
   const lastWeek = cfg.totalWeeks - 1;
@@ -1366,7 +1367,8 @@ function lineChart(members, cfg, opts = {}) {
   }
 
   /* Official weigh-ins: the line everything is measured on. */
-  const directLabels = shown.length <= 4 && members.length <= 4;
+  const directLabels = shown.length <= LABEL_LIMIT;
+  const endLabels = [];
   for (const m of shown) {
     const pts = [[0, valOf(m, m.startKg)], ...m.series.map((p) => [weighInOffset(p.week), valOf(m, p.kg)])];
     const color = seriesVar(m.colorSlot);
@@ -1385,9 +1387,38 @@ function lineChart(members, cfg, opts = {}) {
     const [lo2, lv] = pts[pts.length - 1];
     svg.append(s('circle', { cx: xd(lo2), cy: y(lv), r: 4.8, fill: color,
       stroke: 'var(--surface-1)', 'stroke-width': 2 }));
+    // Placed after every line is drawn, so collisions can be resolved together.
     if (directLabels) {
-      svg.append(s('text', { x: xd(lo2) + 10, y: y(lv) + 4, fill: 'var(--text-secondary)',
-        'font-size': 11.5, 'font-weight': 550, text: m.name.split(/\s+/)[0] }));
+      endLabels.push({ m, color, x: xd(lo2), y: y(lv), anchorY0: y(lv), name: m.name.split(/\s+/)[0] });
+    }
+  }
+
+  /* Names at the right edge. Where lines converge the labels would sit on top of
+     each other, so nudge them apart and run a thin leader back to the line — a
+     shifted label with no connector just detaches from its data. */
+  if (endLabels.length) {
+    const LINE_H = 14;
+    endLabels.sort((a, b) => a.y - b.y);
+    // spread downward from each collision, then lift the stack if it overruns
+    for (let i = 1; i < endLabels.length; i++) {
+      const gap = endLabels[i].y - endLabels[i - 1].y;
+      if (gap < LINE_H) endLabels[i].y = endLabels[i - 1].y + LINE_H;
+    }
+    const overflow = endLabels[endLabels.length - 1].y - (PAD.t + ih);
+    if (overflow > 0) for (const l of endLabels) l.y -= overflow;
+    for (const l of endLabels) l.y = Math.max(PAD.t + 4, l.y);
+
+    const labelX = Math.max(...endLabels.map((l) => l.x)) + 12;
+    for (const l of endLabels) {
+      // only draw a connector when the label actually moved off its point
+      if (Math.abs(l.y - l.anchorY0) > 1 || l.x < labelX - 13) {
+        svg.append(s('polyline', {
+          points: `${l.x + 6},${l.anchorY0} ${labelX - 5},${l.y - 3.5}`,
+          fill: 'none', stroke: l.color, 'stroke-width': 1, opacity: 0.5,
+        }));
+      }
+      svg.append(s('text', { x: labelX, y: l.y, fill: 'var(--text-secondary)',
+        'font-size': 11.5, 'font-weight': 550, text: l.name }));
     }
   }
 
