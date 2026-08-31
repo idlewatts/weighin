@@ -882,7 +882,7 @@ function tabSteps() {
   const ranked = ST.members.slice().sort((a, b) => b[key] - a[key]);
   const leader = ranked[0];
   const me = ST.me;
-  const target = scope === 'week' ? cfg.weeklyStepTarget : cfg.weeklyStepTarget * (cfg.currentWeek + 1);
+  const target = scope === 'week' ? periodStepTarget(cfg.currentWeek) : cumulativeStepTarget(cfg.currentWeek);
   const max = Math.max(target, ...ranked.map((m) => m[key]), 1);
   const out = [];
 
@@ -963,7 +963,7 @@ function stepWeeksCard() {
                 const strength = v / max;
                 return h('td', {
                   style: v ? `background:color-mix(in srgb, var(--seq-fill) ${Math.round(strength * 55)}%, transparent)` : '',
-                  title: v >= cfg.weeklyStepTarget ? 'Target hit' : '',
+                  title: v >= periodStepTarget(w) ? 'Target hit' : '',
                 }, v ? compact(v) : h('span', { class: 'muted', text: '–' }));
               }),
               h('td', { style: 'font-weight:600' }, int(m.totalSteps))))))));
@@ -974,7 +974,7 @@ function stepWeeksCard() {
 function weekDaysOf(weekIndex) {
   const cfg = ST.config;
   const d0 = parseISO(cfg.weeks[weekIndex].start);
-  return Array.from({ length: 7 }, (_, i) => {
+  return Array.from({ length: cfg.weeks[weekIndex].days }, (_, i) => {
     // Step in calendar days, not epoch milliseconds — going through ms shifts the
     // whole grid by a day in any timezone ahead of UTC.
     const dt = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() + i);
@@ -986,7 +986,7 @@ function weekDaysOf(weekIndex) {
 
 function dayGrid(days, editable) {
   const cfg = ST.config;
-  const max = Math.max(...days.map((d) => d.count), cfg.weeklyStepTarget / 7, 1);
+  const max = Math.max(...days.map((d) => d.count), ST.config.weeklyStepTarget / 7, 1);
   return h('div', { class: 'daygrid' },
     days.map((d) => {
       const kids = [
@@ -1013,6 +1013,16 @@ function weekNav(w, set, label) {
     h('button', { class: 'icon-btn', 'aria-label': 'Next week', disabled: w >= cfg.currentWeek,
       onclick: () => jump(1) }, icon(ICON.chev, 14)));
 }
+
+/* A period's step target scales with how long the period actually is, so a short
+   final stretch is not an impossible week. */
+const periodStepTarget = (w) =>
+  Math.round(ST.config.weeklyStepTarget * (ST.config.weeks[w].days / 7));
+const cumulativeStepTarget = (upto) => {
+  let n = 0;
+  for (let w = 0; w <= upto; w++) n += periodStepTarget(w);
+  return n;
+};
 
 const weightWeek = () => M_clamp(UI.weightWeek ?? ST.config.currentWeek, 0, ST.config.currentWeek);
 
@@ -1057,7 +1067,7 @@ function weightMidDays(weekIndex) {
   const cfg = ST.config;
   const byDay = weightByDay();
   const openDay = weekIndex === 0 ? cfg.startDate : cfg.weeks[weekIndex - 1].weighInDay;
-  return Array.from({ length: 6 }, (_, i) => {
+  return Array.from({ length: Math.max(0, cfg.weeks[weekIndex].days - 1) }, (_, i) => {
     const day = isoPlus(openDay, i + 1);
     return { day, future: day > cfg.today, kg: byDay.has(day) ? byDay.get(day) : null };
   });
@@ -1144,7 +1154,7 @@ function stepLogCard(me, title) {
   const w = stepWeek();
   const days = weekDaysOf(w);
   const total = days.reduce((a, d) => a + d.count, 0);
-  const target = cfg.weeklyStepTarget;
+  const target = periodStepTarget(w);
   const hit = total >= target;
   const isCurrent = w === cfg.currentWeek;
   const priv = me.private || {};

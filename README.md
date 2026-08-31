@@ -99,18 +99,27 @@ The **start date** is when everyone records their starting weight. That is the
 baseline, not a weigh-in — no time has passed yet.
 
 **Weigh-in 1 is seven days later**, because a week has to elapse before there is
-a week to measure. So with a Monday start:
+a week to measure. Then every seven days after that — **plus one on the target
+date itself**, so the last day of the challenge is always measured.
+
+With a Monday start and a target that is not a Monday, you get a short final
+stretch rather than an unmeasured tail:
 
 | Day | What it is |
 |---|---|
 | Mon, start date | Starting weight |
-| Mon, +7 days | Weigh-in 1 — closes week 1 |
-| Mon, +14 days | Weigh-in 2 — closes week 2 |
+| Mon, +7 days | Weigh-in 1 |
 | … | … |
-| Mon, target date | The final weigh-in |
+| Mon, +42 days | Weigh-in 6 |
+| **Target date** | **Final weigh-in** — even if it is only a few days later |
 
-Set the target date a whole number of weeks after the start and the last weigh-in
-lands exactly on it.
+**The pace line runs in days, not in weigh-ins.** A three-day final stretch is
+only ever asked for three days' worth of loss, so a short period is never a
+sprint. Step targets pro-rate the same way — a three-day period asks for 3/7 of
+the weekly target, not all of it.
+
+Set the target a whole number of weeks after the start and every period is seven
+days. Set it anywhere else and only the last one is short.
 
 ### Weigh-in days vs extra readings
 

@@ -31,11 +31,24 @@ function config() {
   const startDay = dayNum(start);
   const targetDay = dayNum(target);
 
-  // A "week w" runs [start + 7w, start + 7w + 6]. The weigh-in for week w lands at
-  // the end of that week, i.e. (w + 1) weeks of elapsed time since the start date.
-  const totalWeeks = Math.max(1, Math.ceil((targetDay - startDay) / 7));
+  const totalDays = Math.max(1, targetDay - startDay);
+
+  /* The weigh-in schedule, as day-offsets from the start: every seven days, plus
+     the target date itself if it does not already fall on one. So a challenge
+     that ends mid-week gets a short final stretch rather than a phantom weigh-in
+     after it is over, or three unmeasured days before it. */
+  const offsets = [];
+  for (let o = 7; o <= totalDays; o += 7) offsets.push(o);
+  if (!offsets.length || offsets[offsets.length - 1] !== totalDays) offsets.push(totalDays);
+
+  const totalWeeks = offsets.length;
   const today = todayISO();
-  const rawWeek = Math.floor((dayNum(today) - startDay) / 7);
+  const todayOffset = dayNum(today) - startDay;
+
+  // Which weigh-in are we working toward? The first one that has not passed.
+  let rawWeek = offsets.findIndex((o) => o >= todayOffset);
+  if (rawWeek === -1) rawWeek = totalWeeks;             // every weigh-in is behind us
+  if (todayOffset < 0) rawWeek = -1;                    // challenge has not begun
 
   return {
     groupName: getSetting('group_name') || 'Weigh-In',
@@ -48,19 +61,33 @@ function config() {
     rawWeek,                                        // negative before the start date
     currentWeek: clamp(rawWeek, 0, totalWeeks - 1),
     started: rawWeek >= 0,
-    // Not over until the final weigh-in day has passed — that day is when the
-    // last measurement is taken, so the challenge is still live on it.
-    finished: dayNum(today) - startDay > totalWeeks * 7,
-    // The start date is when everyone records their starting weight. Week w then
-    // runs from there, and its weigh-in is the morning AFTER that week ends —
-    // week 1's weigh-in is 7 days in, because a week has to pass first.
-    weekStart: (w) => isoOf(startDay + w * 7),
-    weekEnd: (w) => isoOf(startDay + w * 7 + 6),
-    weighInDay: (w) => isoOf(startDay + (w + 1) * 7),
-    weekOfDay: (iso) => Math.floor((dayNum(iso) - startDay) / 7),
-    // Offset 0 is the starting weight; offsets 7, 14, 21… are weigh-ins 1, 2, 3…
+    // Live until the final weigh-in day has passed — that day is when the last
+    // measurement is taken, so the challenge is still running on it.
+    finished: todayOffset > totalDays,
+    totalDays,
+    weighInOffsets: offsets,
+
+    // Period w is the stretch ending at weigh-in w: [prev offset, this offset).
+    periodStartOffset: (w) => (w === 0 ? 0 : offsets[w - 1]),
+    periodDays: (w) => offsets[w] - (w === 0 ? 0 : offsets[w - 1]),
+    weekStart: (w) => isoOf(startDay + (w === 0 ? 0 : offsets[w - 1])),
+    weekEnd: (w) => isoOf(startDay + offsets[w] - 1),
+    weighInDay: (w) => isoOf(startDay + offsets[w]),
+
+    // Which period does a day fall in? The weigh-in morning itself belongs to the
+    // period it closes for weight, but not for steps — you have stopped walking it.
+    weekOfDay: (iso) => {
+      const d = dayNum(iso) - startDay;
+      if (d < 0) return -1;
+      const i = offsets.findIndex((o) => o > d);
+      return i === -1 ? totalWeeks : i;
+    },
     offsetOf: (iso) => dayNum(iso) - startDay,
-    lastDay: isoOf(startDay + totalWeeks * 7),
+    lastDay: isoOf(startDay + totalDays),
+
+    // The pace line is linear in DAYS, so a short final stretch only ever asks
+    // for its own share of the goal.
+    paceFraction: (offset) => clamp(offset / totalDays, 0, 1),
   };
 }
 
@@ -71,9 +98,9 @@ function memberMetrics(u, weighIns, stepRows, cfg, daily = []) {
   const { totalWeeks, currentWeek, goalPct } = cfg;
 
   const groupTarget = start * (1 - goalPct / 100);
-  // Weigh-in w happens after w+1 weeks of effort, so that is the fraction of the
-  // goal you are expected to have taken off by then.
-  const goalFor = (w) => start - (start - groupTarget) * clamp((w + 1) / totalWeeks, 0, 1);
+  // The pace line runs in days, not in weigh-ins, so each weigh-in is judged
+  // against however much time has actually elapsed by then.
+  const goalFor = (w) => start - (start - groupTarget) * cfg.paceFraction(cfg.weighInOffsets[w]);
 
   const series = weighIns.slice().sort((a, b) => a.week - b.week);
   const latest = series.length ? series[series.length - 1] : null;
@@ -102,10 +129,11 @@ function memberMetrics(u, weighIns, stepRows, cfg, daily = []) {
   const paceDelta = latest ? paceWeight - current : 0;   // > 0 means ahead of pace
   const onTrack = latest ? current <= paceWeight + 0.02 : null;
 
-  // Weigh-in w is w+1 weeks of elapsed effort.
-  const weeksElapsed = latest ? latest.week + 1 : 0;
-  const avgPerWeek = weeksElapsed > 0 ? totalLost / weeksElapsed : 0;
-  const projected = current - avgPerWeek * Math.max(0, totalWeeks - weeksElapsed);
+  // Measured in days and expressed per week, so a short final stretch does not
+  // distort the average.
+  const daysElapsed = latest ? cfg.weighInOffsets[latest.week] : 0;
+  const avgPerWeek = daysElapsed > 0 ? (totalLost / daysElapsed) * 7 : 0;
+  const projected = current - (avgPerWeek / 7) * Math.max(0, cfg.totalDays - daysElapsed);
   const goalProgressPct =
     start > groupTarget ? clamp((totalLost / (start - groupTarget)) * 100, 0, 100) : 100;
 
@@ -152,6 +180,10 @@ function memberMetrics(u, weighIns, stepRows, cfg, daily = []) {
   const thisWeekSteps = byWeek.get(currentWeek) || 0;
   const lastWeekSteps = byWeek.get(currentWeek - 1) || 0;
   const stepWeeks = Array.from({ length: totalWeeks }, (_, w) => byWeek.get(w) || 0);
+  // A short final stretch gets a proportionally smaller target, so nobody is set
+  // an impossible week.
+  const periodDays = cfg.periodDays(currentWeek);
+  const stepTarget = Math.round(cfg.weeklyStepTarget * (periodDays / 7));
 
   return {
     id: u.id,
@@ -202,8 +234,10 @@ function memberMetrics(u, weighIns, stepRows, cfg, daily = []) {
     lastWeekSteps,
     totalSteps,
     stepWeeks,
-    stepTargetPct: cfg.weeklyStepTarget > 0 ? (thisWeekSteps / cfg.weeklyStepTarget) * 100 : 0,
-    hitStepTarget: thisWeekSteps >= cfg.weeklyStepTarget,
+    stepTarget,
+    periodDays,
+    stepTargetPct: stepTarget > 0 ? (thisWeekSteps / stepTarget) * 100 : 0,
+    hitStepTarget: thisWeekSteps >= stepTarget,
   };
 }
 
@@ -380,9 +414,11 @@ function buildState() {
         start: cfg.weekStart(w),
         end: cfg.weekEnd(w),
         weighInDay: cfg.weighInDay(w),
+        days: cfg.periodDays(w),
       })),
       currentWeekStart: cfg.weekStart(cfg.currentWeek),
       lastDay: cfg.lastDay,
+      totalDays: cfg.totalDays,
       currentWeekEnd: cfg.weekEnd(cfg.currentWeek),
     },
     members,
