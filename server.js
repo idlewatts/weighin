@@ -130,7 +130,7 @@ function context(req) {
   const token = parseCookies(req.headers.cookie).wi_sess;
   const session = D.getSession(token);
   const user = session && session.user_id
-    ? D.db.prepare('SELECT id, name, color_slot, unit, start_kg, is_admin, goal_kg, step_goal, avatar_at, created_at, (avatar IS NOT NULL) AS has_avatar FROM users WHERE id = ?').get(session.user_id)
+    ? D.db.prepare('SELECT id, name, color_slot, unit, start_kg, is_admin, goal_kg, step_goal, avatar_at, created_at, private_weights, (avatar IS NOT NULL) AS has_avatar FROM users WHERE id = ?').get(session.user_id)
     : null;
   return { token, session, user };
 }
@@ -434,7 +434,7 @@ async function api(req, res, url) {
   if (route === '/avatar' && method === 'POST') {
     if (body.remove) {
       D.db.prepare('UPDATE users SET avatar = NULL, avatar_at = NULL WHERE id = ?').run(me.id);
-      return json(res, 200, stateFor(D.db.prepare('SELECT id, name, color_slot, unit, start_kg, is_admin, goal_kg, step_goal, avatar_at, created_at, (avatar IS NOT NULL) AS has_avatar FROM users WHERE id = ?').get(me.id)));
+      return json(res, 200, stateFor(D.db.prepare('SELECT id, name, color_slot, unit, start_kg, is_admin, goal_kg, step_goal, avatar_at, created_at, private_weights, (avatar IS NOT NULL) AS has_avatar FROM users WHERE id = ?').get(me.id)));
     }
     // The browser sends an already-cropped, already-resized JPEG. Anything larger
     // than this is not something our own client produced.
@@ -455,7 +455,7 @@ async function api(req, res, url) {
 
     D.db.prepare('UPDATE users SET avatar = ?, avatar_at = ? WHERE id = ?')
       .run(buf, new Date().toISOString(), me.id);
-    return json(res, 200, stateFor(D.db.prepare('SELECT id, name, color_slot, unit, start_kg, is_admin, goal_kg, step_goal, avatar_at, created_at, (avatar IS NOT NULL) AS has_avatar FROM users WHERE id = ?').get(me.id)));
+    return json(res, 200, stateFor(D.db.prepare('SELECT id, name, color_slot, unit, start_kg, is_admin, goal_kg, step_goal, avatar_at, created_at, private_weights, (avatar IS NOT NULL) AS has_avatar FROM users WHERE id = ?').get(me.id)));
   }
 
   /* ---- private personal goals + display unit ---- */
@@ -477,6 +477,11 @@ async function api(req, res, url) {
       patch.push('name = ?');
       args.push(name);
     }
+    if (body.privateWeights !== undefined) {
+      patch.push('private_weights = ?');
+      args.push(body.privateWeights ? 1 : 0);
+    }
+
     let newStartKg = null;
     if (body.startWeight !== undefined) {
       if (!finite(body.startWeight)) return json(res, 400, { error: 'Invalid starting weight.' });
@@ -528,7 +533,7 @@ async function api(req, res, url) {
           .run(me.id, cfg.weekStart(0), newStartKg, new Date().toISOString());
       }
     }
-    const fresh = D.db.prepare('SELECT id, name, color_slot, unit, start_kg, is_admin, goal_kg, step_goal, avatar_at, created_at, (avatar IS NOT NULL) AS has_avatar FROM users WHERE id = ?').get(me.id);
+    const fresh = D.db.prepare('SELECT id, name, color_slot, unit, start_kg, is_admin, goal_kg, step_goal, avatar_at, created_at, private_weights, (avatar IS NOT NULL) AS has_avatar FROM users WHERE id = ?').get(me.id);
     return json(res, 200, stateFor(fresh));
   }
 

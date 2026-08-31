@@ -56,12 +56,19 @@ const ICON = {
   shoe: 'M4 17h10a4 4 0 0 0 4-4V8a3 3 0 0 0-6 0v3M4 17v3h13M7 11h.01M9.5 9h.01',
   trophy: 'M8 21h8M12 17v4M7 4h10v4a5 5 0 0 1-10 0V4ZM7 6H5a2 2 0 0 0 2 4M17 6h2a2 2 0 0 1-2 4',
   scale: 'M8 21h8M12 3v18M4 7h16M7 7l-3 6h6L7 7ZM17 7l-3 6h6l-3-6Z',
+  lock: 'M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4',
 };
 
 /* ---------------------------- formatting ---------------------------- */
 
 let ST = null;                                        // latest server state
 const unit = () => (ST && ST.viewerUnit) || 'lb';
+
+/* Members can opt to keep their absolute weights off the shared views. Their
+   percentage, rank, streaks and steps all stay visible — only the raw numbers
+   are withheld, and never from themselves. */
+const weightsHidden = (m) => !!m.privateWeights && !(ST.me && m.id === ST.me.id);
+const anyHidden = () => (ST.members || []).some(weightsHidden);
 const fromKg = (kg, u = unit()) => (u === 'kg' ? kg : kg / KG_PER_LB);
 const toKg = (v, u = unit()) => (u === 'kg' ? Number(v) : Number(v) * KG_PER_LB);
 
@@ -457,8 +464,13 @@ function weekLabel(cfg) {
 function statusPill(m) {
   if (m.onTrack === null) return h('span', { class: 'pill waiting' }, icon(ICON.clock, 12), 'No weigh-in yet');
   if (m.onTrack) return h('span', { class: 'pill good' }, icon(ICON.check, 12), 'On track');
-  return h('span', { class: 'pill behind' }, icon(ICON.alert, 12), `Behind by ${wtu(-m.paceDelta)}`);
+  return h('span', { class: 'pill behind' }, icon(ICON.alert, 12),
+    weightsHidden(m) ? 'Behind pace' : `Behind by ${wtu(-m.paceDelta)}`);
 }
+
+/* A weight expressed as a share of that member's starting weight, so a hidden
+   member's numbers can still be shown in relative terms. */
+const asPct = (m, kg) => (m.startKg > 0 ? (kg / m.startKg) * 100 : 0);
 
 function avatar(m, size = '') {
   const cls = `av ${size}`.trim();
@@ -510,24 +522,36 @@ function metricTiles(m) {
         ? (m.loggedThisWeek ? 'Since last week' : `Week ${m.latestWeek + 1} vs ${m.latestWeek}`)
         : `Week ${m.latestWeek + 1} vs week ${m.lastWeekLostFromWeek + 1}`;
 
-  const tiles = [
-    ['Lost in total', h('div', { class: 'tile-value' }, wt(m.totalLost), h('small', { text: ' ' + unit() })),
-      h('div', { class: `tile-note ${m.totalLost > 0.05 ? 'pos' : m.totalLost < -0.05 ? 'neg' : ''}` },
-        `${pct1(m.totalLostPct)} of body weight`)],
+  /* For a member keeping their weights private, every figure is shown in relative
+     terms instead — percentage of body weight, and percentage points against the
+     pace line. Nothing is blanked out, so the card still reads as a full picture. */
+  const hid = weightsHidden(m);
+  const amount = (kg) => hid
+    ? h('div', { class: 'tile-value' }, pct1(asPct(m, kg)))
+    : h('div', { class: 'tile-value' }, wt(kg), h('small', { text: ' ' + unit() }));
+  const signedAmount = (kg) => hid
+    ? h('div', { class: 'tile-value' }, (kg > 0.005 ? '−' : kg < -0.005 ? '+' : '') + pct1(Math.abs(asPct(m, kg))))
+    : h('div', { class: 'tile-value' }, delta(kg, false), h('small', { text: ' ' + unit() }));
 
-    ['Last week', h('div', { class: 'tile-value' }, delta(m.lastWeekLost, false), h('small', { text: ' ' + unit() })),
+  const tiles = [
+    ['Lost in total', amount(m.totalLost),
+      h('div', { class: `tile-note ${m.totalLost > 0.05 ? 'pos' : m.totalLost < -0.05 ? 'neg' : ''}` },
+        hid ? 'of body weight' : `${pct1(m.totalLostPct)} of body weight`)],
+
+    ['Last week', signedAmount(m.lastWeekLost),
       h('div', { class: `tile-note ${m.lastWeekLost > 0.05 ? 'pos' : m.lastWeekLost < -0.05 ? 'neg' : ''}` }, lastLabel)],
 
     ['Left until target',
       m.remaining <= 0.02
         ? h('div', { class: 'tile-value', style: 'color:var(--good-text)' }, 'Reached')
-        : h('div', { class: 'tile-value' }, wt(m.remaining), h('small', { text: ' ' + unit() })),
-      h('div', { class: 'tile-note' }, m.remaining <= 0.02 ? 'Target hit' : `Target ${wtu(m.targetKg)}`)],
+        : amount(m.remaining),
+      h('div', { class: 'tile-note' },
+        m.remaining <= 0.02 ? 'Target hit' : hid ? 'still to go' : `Target ${wtu(m.targetKg)}`)],
 
     ['Needed per week',
       m.remaining <= 0.02
         ? h('div', { class: 'tile-value', style: 'color:var(--good-text)' }, 'None')
-        : h('div', { class: 'tile-value' }, wt(Math.max(0, m.requiredPerWeek)), h('small', { text: ' ' + unit() })),
+        : amount(Math.max(0, m.requiredPerWeek)),
       h('div', { class: 'tile-note' },
         m.remaining <= 0.02 ? 'target already hit'
           : m.weeksLeft > 0 ? `over ${m.weeksLeft} week${m.weeksLeft === 1 ? '' : 's'} left`
@@ -536,13 +560,18 @@ function metricTiles(m) {
     [`Week ${m.focusWeek + 1} target`,
       m.needForFocus <= 0.02
         ? h('div', { class: 'tile-value', style: 'color:var(--good-text)' }, 'Ahead')
-        : h('div', { class: 'tile-value' }, wt(m.needForFocus), h('small', { text: ' ' + unit() })),
-      h('div', { class: 'tile-note' }, m.needForFocus <= 0.02 ? `Already past ${wtu(m.focusTarget)}` : `to reach ${wtu(m.focusTarget)}`)],
+        : amount(m.needForFocus),
+      h('div', { class: 'tile-note' },
+        m.needForFocus <= 0.02
+          ? (hid ? 'already past pace' : `Already past ${wtu(m.focusTarget)}`)
+          : (hid ? 'to reach the pace line' : `to reach ${wtu(m.focusTarget)}`))],
 
     ['Status', h('div', { style: 'padding-top:3px' }, statusPill(m)),
       h('div', { class: 'tile-note' },
         m.latestWeek === null ? 'waiting on a first weigh-in'
-          : m.paceDelta >= 0 ? `${wtu(m.paceDelta)} ahead of pace` : 'catch-up needed')],
+          : m.paceDelta >= 0
+            ? (hid ? `${pct1(asPct(m, m.paceDelta))} ahead of pace` : `${wtu(m.paceDelta)} ahead of pace`)
+            : 'catch-up needed')],
   ];
 
   return h('div', { class: 'tiles' },
@@ -757,9 +786,11 @@ function tabWeight() {
     h('div', { style: 'display:flex;align-items:flex-end;gap:20px;flex-wrap:wrap' },
       h('div', null,
         h('div', { class: 'hero' }, pct1(g.progressPctRaw)),
+        // Percentage only: a group total plus your own number would give away
+        // everyone else's by subtraction in a small group.
         h('div', { class: 'hero-label', text: g.progressPctRaw > 100
-          ? `of the group goal — beaten by ${wtu(g.totalLostKg - g.totalNeededKg)}`
-          : `of the group goal · ${wtu(g.totalLostKg)} of ${wtu(g.totalNeededKg)}` })),
+          ? `of the group goal — beaten by ${pct1(g.progressPctRaw - 100)}`
+          : `of the group goal, everyone's ${cfg.goalPct}% combined` })),
       h('div', { style: 'flex:1' }),
       h('div', { style: 'text-align:right;font-size:13px' },
         h('div', { class: 'secondary' }, `${g.onTrackCount} of ${g.memberCount} on track`),
@@ -809,9 +840,9 @@ function weekReviewCard() {
   };
 
   const rows = [
-    row('Biggest drop', a.biggestDrop, (v) => wtu(v)),
+    row('Biggest drop', a.biggestDrop, (v) => pct1(v)),
     row('Most steps', a.mostSteps, (v) => int(v)),
-    row('Most improved', a.mostImproved, (v) => `+${wtu(v)} on last week`),
+    row('Most improved', a.mostImproved, (v) => `+${pct1(v)} on last week`),
   ].filter(Boolean);
 
   if (!rows.length) return null;
@@ -851,13 +882,17 @@ function leaderRow(m, maxPct, cfg) {
     avatar(m),
     h('span', { class: 'who' },
       h('span', { class: 'nm' }, m.name, isMe ? h('span', { class: 'muted', text: ' · you' }) : null),
-      h('span', { class: 'sub', text: m.latestWeek === null ? 'no weigh-in yet' : `${wtu(m.currentKg)} now` })),
+      h('span', { class: 'sub' },
+        m.latestWeek === null ? 'no weigh-in yet'
+          : weightsHidden(m) ? h('span', null, icon(ICON.lock, 10), ' weight private')
+          : `${wtu(m.currentKg)} now`)),
     h('span', { class: 'bar-cell' },
       h('span', { class: 'meter', style: 'display:block' },
         h('span', { class: `fill ${m.totalLostPct <= 0 ? 'zero' : m.goalProgressPct >= 100 ? 'done' : ''}`,
           style: `display:block;position:absolute;top:0;bottom:0;left:0;width:${Math.max(0.8, width)}%` }),
         h('span', { class: 'goalmark', style: `left:calc(${paceX}% - 1px)`, title: 'Pace line today' }))),
-    h('span', { class: 'val' }, pct1(m.totalLostPct), h('small', null, ` · ${wt(m.totalLost)} ${unit()}`)));
+    h('span', { class: 'val' }, pct1(m.totalLostPct),
+      weightsHidden(m) ? null : h('small', null, ` · ${wt(m.totalLost)} ${unit()}`)));
 
   if (!expanded) return row;
 
@@ -865,10 +900,16 @@ function leaderRow(m, maxPct, cfg) {
     h('div', { class: 'detail' },
       metricTiles(m),
       h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;font-size:12px' },
-        h('span', { class: 'chip' }, `Started ${wtu(m.startKg)}`),
-        h('span', { class: 'chip' }, `Averaging ${wtu(m.avgPerWeek)}/week`),
+        weightsHidden(m)
+          ? h('span', { class: 'chip' }, icon(ICON.lock, 11), 'Weights private')
+          : h('span', { class: 'chip' }, `Started ${wtu(m.startKg)}`),
+        h('span', { class: 'chip' }, weightsHidden(m)
+          ? `Averaging ${pct1(asPct(m, m.avgPerWeek))}/week`
+          : `Averaging ${wtu(m.avgPerWeek)}/week`),
         h('span', { class: 'chip' }, m.latestWeek === null ? 'No trend yet'
-          : m.projectedHitsTarget ? `On this pace: hits target` : `On this pace: ends at ${wtu(m.projected)}`),
+          : m.projectedHitsTarget ? `On this pace: hits target`
+          : weightsHidden(m) ? 'On this pace: falls short'
+          : `On this pace: ends at ${wtu(m.projected)}`),
         h('span', { class: 'chip' }, icon(ICON.shoe, 11), `${int(m.thisWeekSteps)} steps this week`))));
 }
 
@@ -1239,9 +1280,9 @@ function dataTable(ranked, cfg) {
   const fmt = (m, w) => {
     const pt = m.series.find((p) => p.week === w);
     if (!pt) return h('span', { class: 'muted', text: '–' });
-    return UI.chartMode === 'pct'
-      ? pct1(((m.startKg - pt.kg) / m.startKg) * 100)
-      : wt(pt.kg);
+    if (UI.chartMode === 'pct') return pct1(((m.startKg - pt.kg) / m.startKg) * 100);
+    // The table is a weight view, so a private member's cells stay closed.
+    return weightsHidden(m) ? h('span', { class: 'muted', title: 'Weights private' }, '••') : wt(pt.kg);
   };
   return h('div', { class: 'tablewrap' },
     h('table', { class: 'data' },
@@ -1254,9 +1295,9 @@ function dataTable(ranked, cfg) {
       h('tbody', null, ranked.map((m) =>
         h('tr', null,
           h('td', null, h('div', { class: 'name' }, avatar(m, 'sm'), m.name)),
-          h('td', { class: 'muted' }, UI.chartMode === 'pct' ? '0.0%' : wt(m.startKg)),
+          h('td', { class: 'muted' }, UI.chartMode === 'pct' ? '0.0%' : weightsHidden(m) ? '••' : wt(m.startKg)),
           Array.from({ length: weeks }, (_, w) => h('td', null, fmt(m, w))),
-          h('td', { style: 'font-weight:600' }, UI.chartMode === 'pct' ? pct1(m.totalLostPct) : wt(m.totalLost)),
+          h('td', { style: 'font-weight:600' }, UI.chartMode === 'pct' ? pct1(m.totalLostPct) : weightsHidden(m) ? '••' : wt(m.totalLost)),
           h('td', null, m.onTrack === null ? h('span', { class: 'muted', text: '–' })
             : m.onTrack ? h('span', { style: 'color:var(--good-text)', text: 'yes' })
             : h('span', { style: 'color:var(--critical)', text: 'no' })))))));
@@ -1273,7 +1314,11 @@ function lineChart(members, cfg, opts = {}) {
   const ih = H - PAD.t - PAD.b;
   const lastWeek = cfg.totalWeeks - 1;
 
-  const shown = members.filter((m) => !UI.hidden.has(m.id));
+  // In the weight view, members keeping their weights private are left out — a line
+  // sitting at a readable y-value on a shared axis is not private. They appear
+  // normally in the percentage view, which gives nothing away.
+  const shown = members.filter((m) => !UI.hidden.has(m.id) && !(mode === 'weight' && weightsHidden(m)));
+  const omittedForPrivacy = mode === 'weight' ? members.filter(weightsHidden).length : 0;
   const valOf = (m, kg) => (mode === 'pct' ? ((m.startKg - kg) / m.startKg) * 100 : fromKg(kg));
 
   /* domain */
@@ -1486,7 +1531,18 @@ function lineChart(members, cfg, opts = {}) {
   hit.addEventListener('pointerdown', move);
   hit.addEventListener('pointerleave', hide);
 
-  if (!wantLegend || members.length < 2) return box;
+  /* Say plainly when someone has been left out, rather than letting the chart
+     quietly disagree with the leaderboard. */
+  const privacyNote = omittedForPrivacy
+    ? h('p', { class: 'card-sub', style: 'margin:10px 0 0' },
+        omittedForPrivacy === 1
+          ? '1 member keeps their weights private, so they are not on this view. Switch to % lost to see everyone.'
+          : `${omittedForPrivacy} members keep their weights private, so they are not on this view. Switch to % lost to see everyone.`)
+    : null;
+
+  if (!wantLegend || members.length < 2) {
+    return privacyNote ? h('div', null, box, privacyNote) : box;
+  }
 
   const leg = h('div', { class: 'legend' },
     members.map((m) => {
@@ -1503,7 +1559,7 @@ function lineChart(members, cfg, opts = {}) {
       ? h('span', { class: 'item' }, h('span', { class: 'key', style: 'background:var(--text-muted)' }), 'target pace')
       : null);
 
-  return h('div', null, box, leg);
+  return h('div', null, box, leg, privacyNote);
 }
 
 /* Nine or more members: one panel each instead of a nine-colour overlay. */
@@ -1626,6 +1682,28 @@ function tabSettings() {
       h('button', { class: 'btn', type: 'submit', text: 'Save' })),
   ]);
   out.push(card);
+
+  /* keep your weights to yourself */
+  out.push(h('div', { class: 'card' },
+    h('div', { class: 'card-head' },
+      h('h2', { text: 'Weight privacy' }),
+      me.privateWeights
+        ? h('span', { class: 'chip win' }, icon(ICON.lock, 11), 'on')
+        : h('span', { class: 'chip', text: 'off' })),
+    h('p', { class: 'card-sub' },
+      'Hide your actual weights from the rest of the group. Your percentage lost, '
+      + 'rank, streaks and steps all stay visible, so you compete exactly as before — '
+      + 'the numbers on the scale just stay yours.'),
+    h('div', { class: 'seg' },
+      h('button', { 'aria-pressed': !me.privateWeights ? 'true' : 'false', text: 'Show my weights',
+        onclick: guard(() => card, async () => { ST = await api('/me', { privateWeights: false }); render(); }) }),
+      h('button', { 'aria-pressed': me.privateWeights ? 'true' : 'false', text: 'Keep them private',
+        onclick: guard(() => card, async () => { ST = await api('/me', { privateWeights: true }); render(); }) })),
+    me.privateWeights
+      ? h('p', { class: 'card-sub', style: 'margin:14px 0 0' },
+          'Others now see your percentages instead of pounds, and you are left off the '
+          + 'chart’s Weight view. You still see all of your own numbers everywhere.')
+      : null));
 
   /* private goals */
   out.push(h('div', { class: 'card' },

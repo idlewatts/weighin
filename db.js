@@ -135,6 +135,16 @@ function migrateAddAvatars() {
 }
 migrateAddAvatars();
 
+/* Opt-in: keep your absolute weights off the shared views. Percentages, ranks and
+   steps stay visible, so the competition is unaffected. */
+function migrateAddPrivateWeights() {
+  const cols = db.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
+  if (cols.includes('private_weights')) return;
+  db.exec('ALTER TABLE users ADD COLUMN private_weights INTEGER NOT NULL DEFAULT 0');
+  console.log('[db] members can now keep their weights private');
+}
+migrateAddPrivateWeights();
+
 /* ---------- passwords ---------- */
 
 const hashPassword = (pw, salt = crypto.randomBytes(16).toString('hex')) => ({

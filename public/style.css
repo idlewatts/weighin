@@ -477,15 +477,34 @@ button.rrow:hover { background: var(--surface-2); }
   font-variant-numeric: tabular-nums;
 }
 .rrow .rank.lead { color: var(--text-primary); }
-.rrow .who { min-width: 0; }
+/* Name over detail, not beside it — the detail is smaller and muted, so it reads
+   as a subtitle. Both were inline spans, which ran them together. */
+.rrow .who {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+}
 .rrow .who .nm {
+  display: block;
   font-weight: 550;
   font-size: 14px;
+  line-height: 1.25;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.rrow .who .sub { font-size: 11.5px; color: var(--text-muted); }
+.rrow .who .sub {
+  display: block;
+  font-size: 11.5px;
+  line-height: 1.3;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rrow .who .sub svg { vertical-align: -1px; margin-right: 1px; }
 .rrow .val {
   text-align: right;
   font-variant-numeric: tabular-nums;

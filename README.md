@@ -172,6 +172,34 @@ You can start the challenge in the past and fill in the history:
 Nobody can enter data on anyone else's behalf, and nothing can be logged for a
 date in the future.
 
+### Weight privacy
+
+Settings → **Weight privacy** lets a member keep their actual weights off the
+shared views. Their percentage lost, rank, movement, streaks, milestones and all
+step data stay visible, so the competition is unchanged — only the number on the
+scale is withheld.
+
+For a private member, other people see:
+
+- percentages everywhere a weight would normally appear, including in the
+  expanded metric card
+- `••` instead of weights in the table view
+- no line in the chart's **Weight** view (they appear normally in **% lost**),
+  with a note saying how many members are held back and why
+
+They always see all of their own numbers. Because the leaderboard ranks on
+percentage anyway, nothing about competing depends on the absolute figures.
+
+Two knock-on choices keep this from leaking by arithmetic: the group total is
+shown as a **percentage only** — a group total plus your own number would give
+away everyone else's by subtraction in a small group — and the weekly **awards
+are percentages** for everyone rather than pounds.
+
+> This is enforced in the interface, not in the API: the numbers still reach the
+> browser, so someone determined could read them from developer tools. It hides
+> weights from plain sight, which is what it is for. Stripping them server-side
+> would also mean a private member could not appear in the Weight chart at all.
+
 ### Private goals
 
 Each person can set their own target weight and weekly step goal. These live on

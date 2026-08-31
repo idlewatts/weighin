@@ -193,6 +193,8 @@ function memberMetrics(u, weighIns, stepRows, cfg, daily = []) {
     joinedAt: u.created_at,
     // The photo itself is fetched from /api/avatar/:id; avatarAt is the cache key.
     hasAvatar: !!u.has_avatar,
+    // When set, the UI keeps this member's absolute weights off shared views.
+    privateWeights: !!u.private_weights,
     avatarAt: u.avatar_at || null,
 
     startKg: start,
@@ -245,7 +247,7 @@ function memberMetrics(u, weighIns, stepRows, cfg, daily = []) {
 
 function buildState() {
   const cfg = config();
-  const users = db.prepare('SELECT id, name, color_slot, unit, start_kg, is_admin, goal_kg, step_goal, avatar_at, created_at, (avatar IS NOT NULL) AS has_avatar FROM users ORDER BY id').all();
+  const users = db.prepare('SELECT id, name, color_slot, unit, start_kg, is_admin, goal_kg, step_goal, avatar_at, created_at, private_weights, (avatar IS NOT NULL) AS has_avatar FROM users ORDER BY id').all();
   const allWeights = db.prepare('SELECT user_id, day, kg, logged_at FROM weights').all();
   const allSteps = db.prepare('SELECT user_id, day, count FROM steps').all();
 
@@ -365,13 +367,19 @@ function buildState() {
       week: w,
       weighedCount: weighed.length,
       memberCount: members.length,
-      biggestDrop: best((m) => dropAt(m, w)),
+      // Awards are percentages, like the leaderboard — which also means they never
+      // put a member's absolute weight on a shared card.
+      biggestDrop: best((m) => {
+        const d = dropAt(m, w);
+        return d === null || m.startKg <= 0 ? null : (d / m.startKg) * 100;
+      }),
       mostSteps: best((m) => m.stepWeeks[w] || 0),
       // Beat your own previous week — rewards turning things around, not just size.
       mostImproved: best((m) => {
         const now = dropAt(m, w);
         const before = dropAt(m, w - 1);
-        return now === null || before === null ? null : now - before;
+        if (now === null || before === null || m.startKg <= 0) return null;
+        return ((now - before) / m.startKg) * 100;
       }),
       beatPace: weighed
         .filter((m) => m.series.find((p) => p.week === w).kg <= m.goalLine[w] + 0.02)
