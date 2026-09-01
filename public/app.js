@@ -1314,11 +1314,17 @@ function lineChart(members, cfg, opts = {}) {
   const ih = H - PAD.t - PAD.b;
   const lastWeek = cfg.totalWeeks - 1;
 
+  /* Someone who has not weighed in has no trend to draw. Left in, they became a
+     lone dot at their starting weight with a leader line stretching out to their
+     name — which reads exactly like a flat trend line, and is not one. */
+  const plottable = members.filter((m) => m.series.length > 0);
+  const notLogged = members.length - plottable.length;
+
   // In the weight view, members keeping their weights private are left out — a line
   // sitting at a readable y-value on a shared axis is not private. They appear
   // normally in the percentage view, which gives nothing away.
-  const shown = members.filter((m) => !UI.hidden.has(m.id) && !(mode === 'weight' && weightsHidden(m)));
-  const omittedForPrivacy = mode === 'weight' ? members.filter(weightsHidden).length : 0;
+  const shown = plottable.filter((m) => !UI.hidden.has(m.id) && !(mode === 'weight' && weightsHidden(m)));
+  const omittedForPrivacy = mode === 'weight' ? plottable.filter(weightsHidden).length : 0;
   const valOf = (m, kg) => (mode === 'pct' ? ((m.startKg - kg) / m.startKg) * 100 : fromKg(kg));
 
   /* domain */
@@ -1533,19 +1539,30 @@ function lineChart(members, cfg, opts = {}) {
 
   /* Say plainly when someone has been left out, rather than letting the chart
      quietly disagree with the leaderboard. */
-  const privacyNote = omittedForPrivacy
+  const reasons = [];
+  if (notLogged) {
+    reasons.push(notLogged === 1
+      ? '1 member has not weighed in yet'
+      : `${notLogged} members have not weighed in yet`);
+  }
+  if (omittedForPrivacy) {
+    reasons.push(omittedForPrivacy === 1
+      ? '1 keeps their weights private, so is only on the % lost view'
+      : `${omittedForPrivacy} keep their weights private, so are only on the % lost view`);
+  }
+  const privacyNote = reasons.length
     ? h('p', { class: 'card-sub', style: 'margin:10px 0 0' },
-        omittedForPrivacy === 1
-          ? '1 member keeps their weights private, so they are not on this view. Switch to % lost to see everyone.'
-          : `${omittedForPrivacy} members keep their weights private, so they are not on this view. Switch to % lost to see everyone.`)
+        `Not shown: ${reasons.join('; ')}.`)
     : null;
 
-  if (!wantLegend || members.length < 2) {
+  if (!wantLegend || plottable.length < 2) {
     return privacyNote ? h('div', null, box, privacyNote) : box;
   }
 
   const leg = h('div', { class: 'legend' },
-    members.map((m) => {
+    // Only members actually on the chart — a legend key for someone with no line
+    // toggles nothing and just implies data that is not there.
+    plottable.map((m) => {
       const off = UI.hidden.has(m.id);
       return h('button', {
         class: `legend-btn item ${off ? 'off' : ''}`,
@@ -1598,9 +1615,15 @@ function smallMultiples(ranked, cfg) {
         fill: 'none', stroke: seriesVar(m.colorSlot), 'stroke-width': 2,
         'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
     }
-    const [lo2, lv] = pts[pts.length - 1];
-    svg.append(s('circle', { cx: xd(lo2), cy: y(lv), r: 4, fill: seriesVar(m.colorSlot),
-      stroke: 'var(--surface-1)', 'stroke-width': 2 }));
+    if (m.series.length) {
+      const [lo2, lv] = pts[pts.length - 1];
+      svg.append(s('circle', { cx: xd(lo2), cy: y(lv), r: 4, fill: seriesVar(m.colorSlot),
+        stroke: 'var(--surface-1)', 'stroke-width': 2 }));
+    } else {
+      // Say so, rather than leaving a lone dot that looks like a reading.
+      svg.append(s('text', { x: W / 2, y: (H + P.t) / 2, 'text-anchor': 'middle',
+        fill: 'var(--text-muted)', 'font-size': 10.5, text: 'no weigh-ins yet' }));
+    }
 
     return h('div', { style: 'border:1px solid var(--border);border-radius:9px;padding:10px' },
       h('div', { style: 'display:flex;align-items:center;gap:7px;margin-bottom:2px' },
