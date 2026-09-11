@@ -36,7 +36,7 @@ Options, all optional. A command-line flag beats the environment variable:
 |---|---|---|---|
 | `--port=N` | `PORT` | `8080` | Port to listen on |
 | `--host=X` | `HOST` | `0.0.0.0` | Bind address (`127.0.0.1` to keep it local-only) |
-| `--trust-proxy` | `TRUST_PROXY=1` | off | Read the visitor's real IP from `CF-Connecting-IP` / `X-Forwarded-For`. Only enable when a trusted proxy really is in front — see [DEPLOY.md](DEPLOY.md) |
+| `--trust-proxy` | `TRUST_PROXY=1` | off | Read the visitor's real IP from `CF-Connecting-IP` / `X-Forwarded-For`. **Only enable when a trusted proxy really is in front** — otherwise anyone can forge those headers and walk straight past the login throttle |
 | — | `WEIGHIN_DATA` | `./data` | Where `weighin.db` lives |
 
 ```bash
@@ -67,9 +67,11 @@ Put it behind HTTPS if it is reachable from the internet. The session cookie is
 `HttpOnly` and `SameSite=Lax`, and it picks up `Secure` automatically once
 requests arrive over HTTPS, so plain-HTTP access on your LAN still works.
 
-**If you own a domain, [DEPLOY.md](DEPLOY.md) walks through putting this on it**
-with a free Cloudflare Tunnel — fixed HTTPS address, no port forwarding, nothing
-for your friends to install.
+**If you own a domain, a free Cloudflare Tunnel is the easiest way to put this
+on it** — a fixed HTTPS address, no port forwarding, no router configuration,
+and nothing for your friends to install. Run `cloudflared` alongside the app,
+point a hostname at `http://weighin:8080`, and turn on `--trust-proxy` so the
+login throttle sees real visitor IPs.
 
 Note that Tailscale Funnel, while free, cannot serve a custom domain: it only
 publishes `machine.your-tailnet.ts.net`. Use Cloudflare Tunnel if you want your
@@ -273,6 +275,19 @@ The first person to join is the admin. From Settings they can change the group
 name, dates, goal %, weekly step target, the group password (which signs
 everyone else out), and remove members.
 
+## Tests
+
+```bash
+npm test
+```
+
+No framework — three plain Node scripts under `test/`. `calendar` walks the
+metrics engine across every day of a challenge checking invariants; `metrics`
+uses known-answer cases (someone losing exactly the pace amount must finish
+precisely on target; two people of different sizes losing the same percentage
+must tie); `edge-cases` covers steps, members who never weigh in, members who
+gain, and weight privacy. Worth running after any change to `metrics.js`.
+
 ## Files
 
 ```
@@ -285,6 +300,7 @@ public/
   style.css   Design tokens and layout
 data/
   weighin.db  Your data (created on first run)
+test/         Invariant and known-answer tests; npm test
 ```
 
 `metrics.js` is the only place progress is calculated, and it runs on the

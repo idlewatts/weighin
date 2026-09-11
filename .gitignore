@@ -8,3 +8,12 @@ node_modules/
 
 # Editor/tooling config, not part of the project
 .claude/
+
+# scratch databases the tests create
+test/*data/
+
+# Deployment notes — personal infrastructure, kept out of the public repo
+DEPLOY.md
+
+# Project context for Claude — private, kept in the claude-memory repo
+CLAUDE.md

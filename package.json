@@ -5,7 +5,8 @@
   "description": "A private weight-loss and step challenge for a group of friends",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "test": "node test/run.js"
   },
   "engines": {
     "node": ">=22.5.0"
