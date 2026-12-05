@@ -214,6 +214,12 @@ a { color: var(--series-1); }
 .brand h1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .brand .week { font-size: 12px; color: var(--text-muted); white-space: nowrap; }
 .topbar-spacer { flex: 1; }
+@media (max-width: 520px) {
+  /* Stack the week under the group name so the name gets the full width. */
+  .topbar-inner { padding: 10px 16px; gap: 10px; }
+  .brand { flex-direction: column; align-items: flex-start; gap: 1px; }
+  .brand h1 { max-width: 100%; }
+}
 
 .icon-btn {
   border: 1px solid var(--border);
@@ -246,6 +252,17 @@ a { color: var(--series-1); }
   white-space: nowrap;
   transition: background 0.12s, color 0.12s;
 }
+@media (max-width: 520px) {
+  /* All four tabs on one row at phone width, rather than Settings scrolled off. */
+  .tabs { gap: 2px; }
+  .tab { flex: 1 1 auto; padding: 7px 8px; font-size: 13px; }
+  .tab .dot { margin-left: 4px; }
+}
+.tab .short { display: none; }
+@media (max-width: 390px) {
+  .tab .long { display: none; }
+  .tab .short { display: inline; }
+}
 .tab:hover { background: var(--surface-2); color: var(--text-primary); }
 .tab[aria-selected="true"] {
   background: var(--text-primary);
@@ -272,11 +289,12 @@ a { color: var(--series-1); }
 .card + .card { margin-top: 16px; }
 .card-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 8px 10px;
   margin-bottom: 14px;
 }
-.card-head h2 { flex: 1; min-width: 0; }
+.card-head h2 { flex: 1 0 auto; max-width: 100%; }
 .card-sub { font-size: 12.5px; color: var(--text-muted); margin-top: -8px; margin-bottom: 14px; }
 
 .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }

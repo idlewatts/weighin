@@ -412,9 +412,9 @@ function screenApp() {
   const needsWeighIn = me && !me.loggedThisWeek && cfg.started && !cfg.finished;
 
   const tabs = [
-    ['me', 'My progress'],
+    ['me', 'My progress', 'Progress'],
     ['weight', 'Leaderboard'],
-    ['steps', 'Step race'],
+    ['steps', 'Step race', 'Steps'],
     ['settings', 'Settings'],
   ];
 
@@ -435,10 +435,10 @@ function screenApp() {
       me ? avatar(me) : null));
 
   const nav = h('div', { class: 'tabs', role: 'tablist' },
-    tabs.map(([id, label]) =>
+    tabs.map(([id, label, short]) =>
       h('button', { class: 'tab', role: 'tab', 'aria-selected': UI.tab === id ? 'true' : 'false',
         onclick: () => { UI.tab = id; localStorage.setItem('wi.tab', id); render(); } },
-        label,
+        short ? [h('span', { class: 'long', text: label }), h('span', { class: 'short', text: short })] : label,
         id === 'me' && needsWeighIn ? h('span', { class: 'dot', title: 'Weigh-in due' }) : null)));
 
   let body;
@@ -1303,12 +1303,30 @@ function dataTable(ranked, cfg) {
             : h('span', { style: 'color:var(--critical)', text: 'no' })))))));
 }
 
+/* The chart's drawing width: the card's inner width, capped at the desktop size. */
+const chartWidth = () => Math.max(280, Math.min(760, Math.round(innerWidth - 82)));
+
+// Charts are drawn to the viewport width, so redraw when it changes a lot
+// (rotation, resizing a desktop window) — but never under someone typing.
+let drawnWidth = chartWidth();
+addEventListener('resize', () => {
+  clearTimeout(addEventListener.t);
+  addEventListener.t = setTimeout(() => {
+    if (Math.abs(chartWidth() - drawnWidth) < 40) return;
+    if (document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
+    drawnWidth = chartWidth();
+    if (ST.config) render();
+  }, 200);
+});
+
 /* Overlaid multi-series line chart with crosshair + tooltip. */
 function lineChart(members, cfg, opts = {}) {
   const { showPace = true, height = 320, legend: wantLegend = true, forceMode } = opts;
   const mode = forceMode || UI.chartMode;
-  const W = 760;
-  const H = height;
+  // Draw at the width it will actually occupy: a fixed 760-wide viewBox shrunk
+  // onto a phone turns 11px labels into 5px ones.
+  const W = chartWidth();
+  const H = W < 560 ? Math.round(height * 0.85) : height;
   const PAD = { t: 16, r: members.length <= LABEL_LIMIT ? 88 : 20, b: 30, l: 46 };
   const iw = W - PAD.l - PAD.r;
   const ih = H - PAD.t - PAD.b;
@@ -1364,11 +1382,15 @@ function lineChart(members, cfg, opts = {}) {
     stroke: 'var(--axis)', 'stroke-width': 1 }));
 
   /* x labels: the start date, then weigh-in numbers, thinned so they never collide */
-  const every = Math.ceil((lastWeek + 1) / 12);
+  // As many week numbers as fit at ~28px apart, never crowding "Start" or the
+  // final week's label.
+  const every = Math.max(1, Math.ceil((lastWeek + 1) / Math.max(2, Math.floor(iw / 28))));
   svg.append(s('text', { x: xd(0), y: H - 9, 'text-anchor': 'middle',
     fill: 'var(--text-muted)', 'font-size': 11, text: 'Start' }));
   for (let w = 0; w <= lastWeek; w++) {
     if (w % every !== 0 && w !== lastWeek) continue;
+    if (x(w) - xd(0) < 30) continue;
+    if (w !== lastWeek && x(lastWeek) - x(w) < 22) continue;
     svg.append(s('text', { x: x(w), y: H - 9, 'text-anchor': 'middle',
       fill: 'var(--text-muted)', 'font-size': 11, text: String(w + 1) }));
   }
