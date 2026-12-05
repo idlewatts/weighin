@@ -7,6 +7,25 @@ Everyone picks a start date and a group goal (say 3% of body weight by a target
 date), logs a weight once a week, logs steps whenever, and the app works out who
 is winning and who is drifting.
 
+![Leaderboard](docs/screenshots/leaderboard.png)
+
+<p align="center"><img src="docs/screenshots/phone.png" alt="WeighIn on a phone in the light, dark and fae themes" width="800"></p>
+
+<details>
+<summary>More screenshots</summary>
+
+**My progress** (fae theme): your numbers, the chase, streaks, the week's weigh-in and your trend against the pace line.
+
+![My progress](docs/screenshots/my-progress.png)
+
+**Step race** (dark theme): this week's ranking against the weekly target, a day grid to log steps, and everyone's totals by week.
+
+![Step race](docs/screenshots/step-race.png)
+
+</details>
+
+*Screenshots use made-up demo data.*
+
 ---
 
 ## Requirements
